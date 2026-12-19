@@ -1,7 +1,8 @@
 (() => {
   const $ = id => document.getElementById(id);
   const receiver = OptiCodec.createReceiver();
-  let frames = [], current = 0, preparing = false, timer, repairId;
+  let frames = [], current = 0, preparing = false, timer, repairId, repairIndex;
+  const missingOnly = new Set();
   window.OptiUpdate = window.OptiUpdate || {};
   window.OptiUpdate.hasUnsavedWork = () => preparing || !!window.OptiUpdate.videoProcessing || frames.length > 0 || receiver.list().length > 0;
   function pause() { clearInterval(timer); timer = undefined; $('toggle-play').textContent = 'Play'; }
@@ -26,6 +27,17 @@
     $('previous-frame').disabled = current === 0; $('next-frame').disabled = current === frames.length - 1;
     $('toggle-play').disabled = frames.length < 2;
     $('send-status').textContent = `QR code ${current + 1} of ${frames.length}. ${timer ? 'Playing in a loop.' : 'Paused.'}`;
+    for (const button of $('sender-frame-map').children) button.setAttribute('aria-pressed', String(Number(button.dataset.frame) === current + 1));
+  }
+  function buildSenderMap() {
+    const map = $('sender-frame-map'); map.replaceChildren();
+    frames.forEach((_, index) => {
+      const button = document.createElement('button'); button.type = 'button'; button.className = 'frame-button sender-frame';
+      button.textContent = String(index + 1); button.dataset.frame = String(index + 1);
+      button.setAttribute('aria-label', `Show sender frame ${index + 1}`);
+      button.addEventListener('click', () => { pause(); current = index; draw(); });
+      map.append(button);
+    });
   }
   $('prepare-file').addEventListener('click', async () => {
     if (preparing) return;
@@ -34,14 +46,14 @@
     if (!file) { $('send-status').textContent = 'Choose a file first.'; return; }
     if (file.size > OptiCodec.MAX_BYTES) { $('send-status').textContent = 'Choose a file no larger than 64 KiB.'; return; }
     preparing = true; $('prepare-file').disabled = true; $('send-status').textContent = 'Preparing file locally…';
-    try { frames = await OptiCodec.createFrames(new Uint8Array(await file.arrayBuffer()), file.name); current = 0; $('clear-sender').hidden = false; play(); draw(); }
+    try { frames = await OptiCodec.createFrames(new Uint8Array(await file.arrayBuffer()), file.name); current = 0; buildSenderMap(); $('clear-sender').hidden = false; play(); draw(); }
     catch (error) { frames = []; $('send-status').textContent = error.message || 'Could not prepare this file.'; }
     finally { preparing = false; $('prepare-file').disabled = false; }
   });
   $('clear-sender').addEventListener('click', () => {
     if (preparing || !frames.length) return;
     if (!confirm('Clear the prepared file from this device?')) return;
-    pause(); frames = []; current = 0; $('send-file').value = '';
+    pause(); frames = []; current = 0; $('send-file').value = ''; $('sender-frame-map').replaceChildren();
     $('clear-sender').hidden = true; $('file-canvas').hidden = true;
     $('frame-controls').hidden = true; $('frame-options').hidden = true;
     $('send-status').textContent = 'No file selected.';
@@ -72,26 +84,54 @@
         }); actions.append(button);
       }
       const clear = document.createElement('button'); clear.type = 'button'; clear.className = 'secondary'; clear.textContent = 'Clear';
-      clear.addEventListener('click', () => { if (file.state === 'Receiving' && !confirm('Clear this unfinished file?')) return; receiver.clear(file.id); render(); });
+      clear.addEventListener('click', () => { if (file.state === 'Receiving' && !confirm('Clear this unfinished file?')) return; receiver.clear(file.id); missingOnly.delete(file.id); if (repairId === file.id) { repairId = undefined; repairIndex = undefined; } render(); });
       actions.append(clear); row.append(title, detail);
+      const missingSet = new Set(file.missing);
+      const legend = document.createElement('p'); legend.className = 'frame-legend';
+      legend.textContent = file.state === 'Failed' ? 'Frames received; verification failed.' : '✓ Received · numbered buttons are missing';
+      row.append(legend);
+      const filter = document.createElement('button'); filter.type = 'button'; filter.className = 'secondary frame-filter';
+      filter.textContent = missingOnly.has(file.id) ? 'Show all frames' : 'Show missing only';
+      filter.addEventListener('click', () => { if (missingOnly.has(file.id)) missingOnly.delete(file.id); else missingOnly.add(file.id); render(); });
+      row.append(filter);
+      const map = document.createElement('div'); map.className = 'frame-map'; map.setAttribute('aria-label', `Frames for ${file.name}`);
+      for (let number = 1; number <= file.total; number++) {
+        const missing = missingSet.has(number);
+        if (!missing && missingOnly.has(file.id)) continue;
+        const cell = document.createElement(missing ? 'button' : 'span');
+        cell.className = missing ? 'frame-button frame-missing' : 'frame-button frame-received';
+        cell.textContent = missing ? String(number) : `✓ ${number}`;
+        cell.setAttribute('aria-label', `Frame ${number}: ${missing ? 'missing; select to request' : 'received'}`);
+        if (missing) {
+          cell.type = 'button';
+          cell.addEventListener('click', () => {
+            repairId = file.id; repairIndex = number;
+            if (!$('camera-area').hidden) $('stop').click();
+            render();
+          });
+        }
+        map.append(cell);
+      }
+      row.append(map);
       if (file.state === 'Receiving' && file.missing.length) {
         const missing = document.createElement('p');
         missing.textContent = `Missing code numbers: ${file.missing.join(', ')}`;
         row.append(missing);
         const repair = document.createElement('button'); repair.type = 'button'; repair.className = 'secondary'; repair.textContent = 'Show repair QR';
         repair.addEventListener('click', () => {
-          repairId = file.id;
+          repairId = file.id; repairIndex = file.missing[0];
           if (!$('camera-area').hidden) $('stop').click();
           render();
         });
         actions.prepend(repair);
         if (repairId === file.id) {
+          const requested = missingSet.has(repairIndex) ? repairIndex : file.missing[0];
           const instructions = document.createElement('p');
-          instructions.textContent = `On the sender, select Use camera and scan this repair QR. It will show missing code ${file.missing[0]}. Then restart this camera and scan that code.`;
+          instructions.textContent = `On the sender, select Use camera and scan this repair QR. It will show missing code ${requested}. Then restart this camera and scan that code. You can also select frame ${requested} directly on the sender.`;
           const repairCanvas = document.createElement('canvas');
           repairCanvas.className = 'repair-canvas';
-          repairCanvas.setAttribute('aria-label', `Repair QR for missing code ${file.missing[0]}`);
-          drawQR(repairCanvas, OptiCodec.createRepair(file.id, file.missing[0]), 'M');
+          repairCanvas.setAttribute('aria-label', `Repair QR for missing code ${requested}`);
+          drawQR(repairCanvas, OptiCodec.createRepair(file.id, requested), 'M');
           row.append(instructions, repairCanvas);
         }
       }

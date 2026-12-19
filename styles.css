@@ -5,3 +5,11 @@
 #frame-options label{display:block;font-weight:700;margin:12px 0 4px}#frame-options select,#jump-frame{font:inherit;padding:8px;max-width:100%;border:1px solid #7b9384;border-radius:8px}#jump-frame{width:100px}
 .repair-canvas{display:block;width:min(100%,300px);height:auto;image-rendering:pixelated}
 [hidden]{display:none!important}
+.frame-map{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));gap:6px;margin:12px 0}
+.frame-map .frame-button{min-width:0;min-height:44px;padding:6px 3px;border-radius:7px;font-size:.85rem;font-weight:700;display:flex;align-items:center;justify-content:center}
+.frame-map .frame-received{background:#e6f3e8;border:1px solid #a6c5a9;color:#204e30}
+.frame-map .frame-missing{background:#fff4dc;border:1px solid #a56516;color:#6c3b00}
+.frame-map .sender-frame{background:#fff;border:1px solid #7b9384;color:#174c3b}
+.frame-map .sender-frame[aria-pressed=true]{background:#174c3b;color:#fff}
+.frame-legend{font-size:.9rem;margin:12px 0 4px}
+.frame-filter{font-size:.9rem}

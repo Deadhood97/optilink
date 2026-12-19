@@ -37,6 +37,7 @@
         <select id="frame-speed"><option value="800">Fast (0.8 seconds per code)</option><option value="1500">Normal (1.5 seconds per code)</option><option value="3000">Slow (3 seconds per code)</option></select>
         <label for="jump-frame">Go to code number</label>
         <input id="jump-frame" type="number" min="1" inputmode="numeric"> <button id="go-frame" class="secondary" type="button">Show code</button>
+        <details><summary>Choose a frame visually</summary><p>Select a number to pause on that frame. The sender does not know which frames have arrived.</p><div id="sender-frame-map" class="frame-map" aria-label="Sender frame numbers"></div></details>
         <p>For a hard-to-read code, try a larger display, less glare, or the less-dense QR option.</p>
         <label for="qr-density">QR display</label>
         <select id="qr-density"><option value="M">Standard error correction</option><option value="L">Less dense (less error correction)</option></select>
