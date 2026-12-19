@@ -216,6 +216,7 @@
         return;
       }
       pause(); current = request.index - 1; draw();
+      window.OptiUI?.selectMode('send');
       if (!$('camera-area').hidden) $('stop').click();
       $('status').textContent = `Showing requested code ${request.index}. Point the receiver at the code above.`;
     } catch { $('status').textContent = 'Invalid repair request.'; }

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <title>OptiLink — capture feasibility</title>
+  <title>OptiLink — transfer by sight</title>
   <link rel="stylesheet" href="styles.css">
   <script src="vendor/jsQR.js" defer></script>
   <script src="vendor/qrcode-generator.js" defer></script>
@@ -15,24 +15,34 @@
   <script src="generator.js" defer></script>
   <script src="app.js" defer></script>
   <script src="offline.js" defer></script>
+  <script src="ui.js" defer></script>
 </head>
 <body>
   <main class="shell">
-    <header>
-      <p class="eyebrow">OPTILINK / EARLY PROTOTYPE</p>
-      <h1>Transfer by QR code</h1>
-      <p class="intro">Send a small file using a sequence of QR codes. Point the other device at the screen and download after verification.</p>
+    <header class="site-header">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><span></span></span><span>optilink</span><span class="brand-tag">EARLY PROTOTYPE</span></div>
+      <span class="header-note">DEVICE TO DEVICE <span aria-hidden="true">↗</span></span>
     </header>
-    <p id="offline-status" role="status">Checking offline availability…</p>
+    <div class="intro-block">
+      <p class="eyebrow"><span class="signal-dot"></span> LOCAL OPTICAL TRANSFER</p>
+      <h1>Move a file<br><em>with light.</em></h1>
+      <p class="intro">Transfer a small file between devices using your screen and camera. No account or upload needed.</p>
+    </div>
+    <nav class="mode-switch" aria-label="Transfer mode">
+      <button id="mode-send" class="mode-button" type="button" aria-pressed="true" aria-controls="send-workspace"><span class="mode-icon" aria-hidden="true">↗</span><span><strong>Send a file</strong><small>On this screen</small></span><span class="mode-arrow" aria-hidden="true">→</span></button>
+      <button id="mode-receive" class="mode-button" type="button" aria-pressed="false" aria-controls="receive-workspace"><span class="mode-icon" aria-hidden="true">⌗</span><span><strong>Receive a file</strong><small>With this camera</small></span><span class="mode-arrow" aria-hidden="true">→</span></button>
+    </nav>
+    <div class="workspace-label"><span>TRANSFER WORKSPACE</span><span>01 / 02</span></div>
+    <div id="send-workspace">
     <section class="panel send-panel" aria-labelledby="file-send-title">
-      <h2 id="file-send-title">Send a file</h2>
+      <div class="panel-heading"><div><p class="eyebrow">SENDER / STEP 01</p><h2 id="file-send-title">Share from this device</h2></div><span class="step-number">01</span></div>
       <p>Choose a file up to 64 KiB. The QR codes repeat automatically until the receiving device has them all.</p>
-      <label for="send-file">Choose a file</label>
-      <input id="send-file" type="file">
+      <div class="file-picker"><span class="file-icon" aria-hidden="true">↗</span><div><label for="send-file">Choose a file to send</label><span class="file-hint">Up to 64 KiB · processed on this device</span><input id="send-file" type="file"></div></div>
       <div class="actions"><button id="prepare-file" type="button">Prepare file</button><button id="clear-sender" class="secondary" type="button" hidden>Clear sender</button></div>
       <p id="send-status" role="status">No file selected.</p>
       <canvas id="file-canvas" width="400" height="400" hidden aria-label="File transfer QR code"></canvas>
       <div id="frame-controls" class="actions" hidden><button id="previous-frame" class="secondary" type="button">Previous</button><button id="toggle-play" type="button">Pause</button><button id="next-frame" class="secondary" type="button">Next</button></div>
+      <details class="advanced" id="sender-advanced"><summary>Transfer settings &amp; repair</summary>
       <button id="split-frame" class="secondary" type="button" hidden>Split this frame into smaller codes</button>
       <section id="split-area" hidden aria-label="Smaller repair codes">
         <p id="split-status" role="status"></p>
@@ -55,31 +65,22 @@
         <label for="qr-density">QR display</label>
         <select id="qr-density"><option value="M">Standard error correction</option><option value="L">Less dense (less error correction)</option></select>
       </div>
-      <p>Displaying all codes does not confirm receipt. Check that the other device says Verified.</p>
+      </details>
+      <p class="footnote"><span aria-hidden="true">↳</span> Keep this screen visible. The transfer is complete when the receiving device says Verified.</p>
     </section>
-    <section aria-labelledby="send-title" class="panel send-panel">
-      <h2 id="send-title">Display a test QR code</h2>
-      <p>Enter synthetic test text using printable English characters.</p>
-      <form id="qr-form">
-        <label for="qr-text">Test text (up to 200 characters)</label>
-        <textarea id="qr-text" maxlength="200" rows="3" required>OptiLink synthetic test</textarea>
-        <button type="submit">Generate QR code</button>
-      </form>
-      <p id="qr-status" role="status" aria-live="polite"></p>
-      <canvas id="qr-canvas" width="400" height="400" hidden aria-label="Generated QR code containing the test text"></canvas>
-    </section>
+    </div>
+    <div id="receive-workspace" hidden>
     <section aria-labelledby="capture-title" class="panel">
-      <div class="heading"><div><p class="eyebrow">MILESTONE 0</p><h2 id="capture-title">Receive a QR code</h2></div><span class="badge">Prototype</span></div>
+      <div class="panel-heading"><div><p class="eyebrow">RECEIVER / STEP 02</p><h2 id="capture-title">Receive on this device</h2></div><span class="step-number">02</span></div>
       <p>Start the camera and point it at the other screen. The camera scans continuously; you can also import a photo.</p>
       <p id="support" class="notice" role="status">Checking browser support…</p>
       <div class="actions">
         <button id="start" type="button" disabled>Use camera</button>
         <button id="import" class="secondary" type="button">Import photo</button>
         <input id="image" type="file" accept="image/*" hidden>
-        <button id="import-video" class="secondary" type="button">Import recorded video (experimental)</button>
-        <input id="video-file" type="file" accept="video/*" hidden>
-        <button id="cancel-video" class="secondary" type="button" hidden>Cancel video analysis</button>
+
       </div>
+      <details class="advanced receive-advanced"><summary>More capture options</summary><p>Analyze a recording of the QR sequence on this device.</p><button id="import-video" class="secondary" type="button">Import recorded video (experimental)</button><input id="video-file" type="file" accept="video/*" hidden><button id="cancel-video" class="secondary" type="button" hidden>Cancel video analysis</button></details>
       <div id="camera-area" hidden>
         <video id="video" playsinline muted aria-label="Live camera preview"></video>
         <div class="actions"><button id="capture" type="button">Capture frame</button><button id="stop" class="secondary" type="button">Stop camera</button></div>
@@ -91,7 +92,19 @@
       <div id="file-workspace" aria-live="polite"><h3>Received files</h3><p id="empty-workspace">No files received yet.</p><div id="file-list"></div></div>
       <div id="result" class="result" hidden><h3>Decoded text</h3><p>Only use synthetic test content. A decoded code does not confirm a file transfer.</p><pre id="decoded"></pre></div>
     </section>
-    <footer><p>Camera access requires HTTPS or localhost and your permission. If this browser cannot decode QR codes, try another supported browser.</p><p>Codes are visible to anyone who can see the screen. Use only approved devices and data.</p></footer>
+    </div>
+    <details class="utility"><summary>Test QR generator <span>For diagnostics</span></summary><section aria-labelledby="send-title">
+      <h2 id="send-title">Display a test QR code</h2>
+      <p>Enter synthetic test text using printable English characters.</p>
+      <form id="qr-form">
+        <label for="qr-text">Test text (up to 200 characters)</label>
+        <textarea id="qr-text" maxlength="200" rows="3" required>OptiLink synthetic test</textarea>
+        <button type="submit">Generate QR code</button>
+      </form>
+      <p id="qr-status" role="status" aria-live="polite"></p>
+      <canvas id="qr-canvas" width="400" height="400" hidden aria-label="Generated QR code containing the test text"></canvas>
+    </section></details>
+    <footer><div class="offline-info"><span class="signal-dot"></span><div><p id="offline-status" role="status">Checking offline availability…</p></div></div><p>Camera access requires HTTPS or localhost and your permission. If this browser cannot decode QR codes, try another supported browser.</p><p>Codes are visible to anyone who can see the screen. Use only approved devices and data.</p></footer>
   </main>
 </body>
 </html>
