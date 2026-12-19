@@ -1,6 +1,6 @@
 /* Change this version whenever any application asset changes. */
-const CACHE = 'optilink-shell-v1';
-const ASSETS = ['index.html', 'styles.css', 'app.js', 'generator.js', 'offline.js', 'vendor/jsQR.js', 'vendor/qrcode-generator.js'];
+const CACHE = 'optilink-shell-v2';
+const ASSETS = ['index.html', 'styles.css', 'app.js', 'generator.js', 'file-codec.js', 'transfer.js', 'offline.js', 'vendor/jsQR.js', 'vendor/qrcode-generator.js'];
 const urls = ASSETS.map(path => new URL(path, self.registration.scope).href);
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(urls)));

@@ -8,6 +8,8 @@
   <link rel="stylesheet" href="styles.css">
   <script src="vendor/jsQR.js" defer></script>
   <script src="vendor/qrcode-generator.js" defer></script>
+  <script src="file-codec.js" defer></script>
+  <script src="transfer.js" defer></script>
   <script src="generator.js" defer></script>
   <script src="app.js" defer></script>
   <script src="offline.js" defer></script>
@@ -16,13 +18,24 @@
   <main class="shell">
     <header>
       <p class="eyebrow">OPTILINK / EARLY PROTOTYPE</p>
-      <h1>Test an optical capture</h1>
-      <p class="intro">An early feasibility test for transferring files between devices using screens and cameras. This build only reads a single QR code; file transfer is not available yet.</p>
+      <h1>Transfer by QR code</h1>
+      <p class="intro">Send a small file using a sequence of QR codes. Capture each code on the other device and download it after verification.</p>
     </header>
     <p id="offline-status" role="status">Checking offline availability…</p>
+    <section class="panel send-panel" aria-labelledby="file-send-title">
+      <h2 id="file-send-title">Send a file</h2>
+      <p>Choose a file up to 64 KiB. Each QR code must be captured on the receiving device.</p>
+      <label for="send-file">Choose a file</label>
+      <input id="send-file" type="file">
+      <div class="actions"><button id="prepare-file" type="button">Prepare file</button></div>
+      <p id="send-status" role="status">No file selected.</p>
+      <canvas id="file-canvas" width="400" height="400" hidden aria-label="File transfer QR code"></canvas>
+      <div id="frame-controls" class="actions" hidden><button id="previous-frame" class="secondary" type="button">Previous</button><button id="next-frame" type="button">Next</button></div>
+      <p>Displaying all codes does not confirm receipt. Check that the other device says Verified.</p>
+    </section>
     <section aria-labelledby="send-title" class="panel send-panel">
       <h2 id="send-title">Display a test QR code</h2>
-      <p>Enter synthetic test text using printable English characters. This prototype does not send files.</p>
+      <p>Enter synthetic test text using printable English characters.</p>
       <form id="qr-form">
         <label for="qr-text">Test text (up to 200 characters)</label>
         <textarea id="qr-text" maxlength="200" rows="3" required>OptiLink synthetic test</textarea>
@@ -33,7 +46,7 @@
     </section>
     <section aria-labelledby="capture-title" class="panel">
       <div class="heading"><div><p class="eyebrow">MILESTONE 0</p><h2 id="capture-title">Receive a QR code</h2></div><span class="badge">Prototype</span></div>
-      <p>Use a synthetic test code on another screen, or choose a photo. Decoding happens on this device.</p>
+      <p>Capture each file QR code from the other screen, or choose a photo. Decoding happens on this device.</p>
       <p id="support" class="notice" role="status">Checking browser support…</p>
       <div class="actions">
         <button id="start" type="button" disabled>Use camera</button>
@@ -45,6 +58,7 @@
         <div class="actions"><button id="capture" type="button">Capture frame</button><button id="stop" class="secondary" type="button">Stop camera</button></div>
       </div>
       <p id="status" class="status" aria-live="polite">Choose a capture method to begin.</p>
+      <div id="file-workspace" aria-live="polite"><h3>Received files</h3><p id="empty-workspace">No files received yet.</p><div id="file-list"></div></div>
       <div id="result" class="result" hidden><h3>Decoded text</h3><p>Only use synthetic test content. A decoded code does not confirm a file transfer.</p><pre id="decoded"></pre></div>
     </section>
     <footer><p>Camera access requires HTTPS or localhost and your permission. If this browser cannot decode QR codes, try another supported browser.</p><p>Codes are visible to anyone who can see the screen. Use only approved devices and data.</p></footer>

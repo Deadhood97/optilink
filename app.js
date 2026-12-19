@@ -46,6 +46,10 @@ async function decode(source) {
       if (code) codes = [{rawValue: code.data}];
     }
     if (!codes.length) return fail('No QR code found. Adjust the image or try another capture.');
+    if (window.OptiTransfer && codes[0].rawValue.startsWith('OL1:')) {
+      await window.OptiTransfer.receive(codes[0].rawValue);
+      return;
+    }
     $('decoded').textContent = codes[0].rawValue.slice(0, 10000);
     $('result').hidden = false;
     say(codes.length > 1 ? 'Multiple codes found; showing the first.' : 'QR code decoded on this device.');
