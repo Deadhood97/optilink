@@ -9,6 +9,7 @@
   <script src="vendor/jsQR.js" defer></script>
   <script src="vendor/qrcode-generator.js" defer></script>
   <script src="file-codec.js" defer></script>
+  <script src="fragment-codec.js" defer></script>
   <script src="transfer.js" defer></script>
   <script src="experimental-video/video-reader.js" defer></script>
   <script src="generator.js" defer></script>
@@ -32,6 +33,12 @@
       <p id="send-status" role="status">No file selected.</p>
       <canvas id="file-canvas" width="400" height="400" hidden aria-label="File transfer QR code"></canvas>
       <div id="frame-controls" class="actions" hidden><button id="previous-frame" class="secondary" type="button">Previous</button><button id="toggle-play" type="button">Pause</button><button id="next-frame" class="secondary" type="button">Next</button></div>
+      <button id="split-frame" class="secondary" type="button" hidden>Split this frame into smaller codes</button>
+      <section id="split-area" hidden aria-label="Smaller repair codes">
+        <p id="split-status" role="status"></p>
+        <canvas id="split-canvas" aria-label="Smaller repair QR code"></canvas>
+        <div class="actions"><button id="split-prev" class="secondary" type="button">Previous piece</button><button id="split-play" type="button">Pause pieces</button><button id="split-next" class="secondary" type="button">Next piece</button><button id="split-close" class="secondary" type="button">Close repair codes</button></div>
+      </section>
       <div id="frame-options" hidden>
         <label for="frame-speed">Speed</label>
         <select id="frame-speed"><option value="800">Fast (0.8 seconds per code)</option><option value="1500">Normal (1.5 seconds per code)</option><option value="3000">Slow (3 seconds per code)</option></select>
@@ -78,6 +85,8 @@
         <div class="actions"><button id="capture" type="button">Capture frame</button><button id="stop" class="secondary" type="button">Stop camera</button></div>
       </div>
       <p id="status" class="status" aria-live="polite">Choose a capture method to begin.</p>
+      <p id="fragment-status" role="status"></p>
+      <button id="clear-fragments" class="secondary" type="button" hidden>Clear incomplete repair pieces</button>
       <p id="video-progress" role="status"></p>
       <div id="file-workspace" aria-live="polite"><h3>Received files</h3><p id="empty-workspace">No files received yet.</p><div id="file-list"></div></div>
       <div id="result" class="result" hidden><h3>Decoded text</h3><p>Only use synthetic test content. A decoded code does not confirm a file transfer.</p><pre id="decoded"></pre></div>

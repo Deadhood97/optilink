@@ -1,10 +1,24 @@
 (() => {
   const $ = id => document.getElementById(id);
   const receiver = OptiCodec.createReceiver();
+  const fragmentCollector = window.OptiFragments.createCollector();
   let frames = [], current = 0, preparing = false, timer, repairId, repairIndex;
+  let splitFrames = [], splitIndex = 0, splitTimer;
+  function stopSplit() { clearInterval(splitTimer); splitTimer = undefined; }
+  function closeSplit() { stopSplit(); splitFrames = []; $('split-area').hidden = true; if (frames.length) $('file-canvas').hidden = false; }
+  function drawSplit() {
+    drawQR($('split-canvas'), splitFrames[splitIndex], 'M');
+    $('split-status').textContent = `Smaller code ${splitIndex + 1} of ${splitFrames.length} for frame ${current + 1}. Scan every piece on the receiver.`;
+    $('split-play').textContent = splitTimer ? 'Pause pieces' : 'Play pieces';
+  }
+  function playSplit() {
+    stopSplit();
+    if (splitFrames.length > 1) splitTimer = setInterval(() => { splitIndex = (splitIndex + 1) % splitFrames.length; drawSplit(); }, Number($('frame-speed').value));
+    drawSplit();
+  }
   const missingOnly = new Set();
   window.OptiUpdate = window.OptiUpdate || {};
-  window.OptiUpdate.hasUnsavedWork = () => preparing || !!window.OptiUpdate.videoProcessing || frames.length > 0 || receiver.list().length > 0;
+  window.OptiUpdate.hasUnsavedWork = () => preparing || !!window.OptiUpdate.videoProcessing || frames.length > 0 || receiver.list().length > 0 || fragmentCollector.pending() > 0;
   function pause() { clearInterval(timer); timer = undefined; $('toggle-play').textContent = 'Play'; }
   function play() {
     if (frames.length < 2) return;
@@ -20,9 +34,10 @@
     for (let y = 0; y < count; y++) for (let x = 0; x < count; x++) if (qr.isDark(y, x)) ctx.fillRect((x + 4) * scale, (y + 4) * scale, scale, scale);
   }
   function draw() {
+    if (splitFrames.length) closeSplit();
     const canvas = $('file-canvas');
     drawQR(canvas, frames[current], $('qr-density').value);
-    canvas.hidden = false; $('frame-controls').hidden = false; $('frame-options').hidden = false;
+    canvas.hidden = false; $('frame-controls').hidden = false; $('frame-options').hidden = false; $('split-frame').hidden = false;
     $('jump-frame').max = frames.length;
     $('previous-frame').disabled = current === 0; $('next-frame').disabled = current === frames.length - 1;
     $('toggle-play').disabled = frames.length < 2;
@@ -45,6 +60,7 @@
   }
   $('prepare-file').addEventListener('click', async () => {
     if (preparing) return;
+    closeSplit(); $('split-frame').hidden = true;
     pause(); frames = []; $('sender-frame-map').hidden = true; $('frame-picker-toggle').setAttribute('aria-expanded', 'false'); $('clear-sender').hidden = true; $('file-canvas').hidden = true; $('frame-controls').hidden = true; $('frame-options').hidden = true;
     const file = $('send-file').files?.[0];
     if (!file) { $('send-status').textContent = 'Choose a file first.'; return; }
@@ -57,6 +73,7 @@
   $('clear-sender').addEventListener('click', () => {
     if (preparing || !frames.length) return;
     if (!confirm('Clear the prepared file from this device?')) return;
+    closeSplit(); $('split-frame').hidden = true;
     pause(); frames = []; current = 0; $('send-file').value = ''; $('sender-frame-map').replaceChildren(); $('sender-frame-map').hidden = true; $('frame-picker-toggle').setAttribute('aria-expanded', 'false');
     $('clear-sender').hidden = true; $('file-canvas').hidden = true;
     $('frame-controls').hidden = true; $('frame-options').hidden = true;
@@ -75,14 +92,32 @@
     $('sender-frame-map').hidden = true; $('frame-picker-toggle').setAttribute('aria-expanded', 'false');
     $('frame-picker-toggle').focus();
   });
-  $('frame-speed').addEventListener('change', () => { if (timer) play(); });
+  $('frame-speed').addEventListener('change', () => { if (timer) play(); if (splitTimer) playSplit(); });
   $('qr-density').addEventListener('change', () => { if (frames.length) draw(); });
   $('go-frame').addEventListener('click', () => {
     const number = Number($('jump-frame').value);
     if (!Number.isInteger(number) || number < 1 || number > frames.length) { $('send-status').textContent = `Enter a code number between 1 and ${frames.length}.`; return; }
     pause(); current = number - 1; $('sender-frame-map').hidden = true; $('frame-picker-toggle').setAttribute('aria-expanded', 'false'); draw();
   });
-  window.addEventListener('pagehide', pause);
+  $('split-frame').addEventListener('click', () => {
+    try {
+      pause(); splitFrames = window.OptiFragments.split(frames[current]); splitIndex = 0;
+      $('file-canvas').hidden = true; $('split-area').hidden = false; playSplit();
+    } catch (error) { $('send-status').textContent = error.message || 'Could not split this frame.'; }
+  });
+  $('split-prev').addEventListener('click', () => { stopSplit(); splitIndex = (splitIndex + splitFrames.length - 1) % splitFrames.length; drawSplit(); });
+  $('split-next').addEventListener('click', () => { stopSplit(); splitIndex = (splitIndex + 1) % splitFrames.length; drawSplit(); });
+  $('split-play').addEventListener('click', () => { if (splitTimer) { stopSplit(); drawSplit(); } else playSplit(); });
+  $('split-close').addEventListener('click', closeSplit);
+  window.addEventListener('pagehide', () => { pause(); stopSplit(); });
+  function updateFragmentControls() {
+    $('clear-fragments').hidden = fragmentCollector.pending() === 0;
+  }
+  $('clear-fragments').addEventListener('click', () => {
+    if (!fragmentCollector.pending() || !confirm('Clear incomplete repair pieces? Other received frames will be kept.')) return;
+    fragmentCollector.clear(); updateFragmentControls();
+    $('fragment-status').textContent = 'Incomplete repair pieces cleared.';
+  });
   function render() {
     const list = $('file-list'); list.replaceChildren(); const files = receiver.list(); $('empty-workspace').hidden = files.length > 0;
     for (const file of files) {
@@ -98,7 +133,7 @@
         }); actions.append(button);
       }
       const clear = document.createElement('button'); clear.type = 'button'; clear.className = 'secondary'; clear.textContent = 'Clear';
-      clear.addEventListener('click', () => { if (file.state === 'Receiving' && !confirm('Clear this unfinished file?')) return; receiver.clear(file.id); missingOnly.delete(file.id); if (repairId === file.id) { repairId = undefined; repairIndex = undefined; } render(); });
+      clear.addEventListener('click', () => { if (file.state === 'Receiving' && !confirm('Clear this unfinished file?')) return; receiver.clear(file.id); fragmentCollector.clearFile(file.id); updateFragmentControls(); missingOnly.delete(file.id); if (repairId === file.id) { repairId = undefined; repairIndex = undefined; } render(); });
       actions.append(clear); row.append(title, detail);
       const missingSet = new Set(file.missing);
       const legend = document.createElement('p'); legend.className = 'frame-legend';
@@ -152,7 +187,28 @@
       row.append(actions); list.append(row);
     }
   }
-  window.OptiTransfer = {repair: text => {
+  window.OptiTransfer = {receiveFragment: async text => {
+    try {
+      const fragment = window.OptiFragments.parse(text);
+      const file = receiver.list().find(item => item.id === fragment.id);
+      if (file && !file.missing.includes(fragment.f + 1)) return {outcome:'duplicate'};
+      const result = fragmentCollector.accept(text);
+      updateFragmentControls();
+      if (result.frame) {
+        const accepted = await window.OptiTransfer.receive(result.frame);
+        $('fragment-status').textContent = accepted.outcome === 'rejected'
+          ? `Repair pieces for frame ${result.index + 1} could not be accepted. See the message above.`
+          : `Repair pieces assembled for frame ${result.index + 1}.`;
+        return accepted;
+      }
+      $('fragment-status').textContent = `Frame ${result.index + 1}: received ${result.received} of ${result.total} smaller codes.`;
+      return {outcome: result.duplicate ? 'duplicate' : 'unique'};
+    } catch (error) {
+      updateFragmentControls();
+      $('fragment-status').textContent = error.message || 'Could not read this repair code.';
+      return {outcome:'rejected'};
+    }
+  }, repair: text => {
     try {
       const request = OptiCodec.parseRepair(text);
       if (!frames.length || OptiCodec.parse(frames[0]).id !== request.id || request.index > frames.length) {
@@ -166,10 +222,12 @@
   }, receive: async text => {
     let outcome = 'rejected';
     try {
-      const id = OptiCodec.parse(text).id;
+      const parent = OptiCodec.parse(text), id = parent.id;
       const before = receiver.list().find(file => file.id === id)?.received || 0;
       const file = await receiver.accept(text);
       outcome = file.received > before ? 'unique' : 'duplicate';
+      fragmentCollector.clearFrame(id, parent.i);
+      updateFragmentControls();
       if (outcome === 'duplicate') return {outcome};
       $('status').textContent = file.state === 'Verified' ? 'File verified. You can download it below.' : `Captured ${file.received} of ${file.total} codes for ${file.name}.`;
     }
