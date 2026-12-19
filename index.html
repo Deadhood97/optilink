@@ -35,9 +35,15 @@
       <div id="frame-options" hidden>
         <label for="frame-speed">Speed</label>
         <select id="frame-speed"><option value="800">Fast (0.8 seconds per code)</option><option value="1500">Normal (1.5 seconds per code)</option><option value="3000">Slow (3 seconds per code)</option></select>
-        <label for="jump-frame">Go to code number</label>
-        <input id="jump-frame" type="number" min="1" inputmode="numeric"> <button id="go-frame" class="secondary" type="button">Show code</button>
-        <details><summary>Choose a frame visually</summary><p>Select a number to pause on that frame. The sender does not know which frames have arrived.</p><div id="sender-frame-map" class="frame-map" aria-label="Sender frame numbers"></div></details>
+        <label for="jump-frame">Choose a frame</label>
+        <div class="frame-picker">
+          <div class="frame-picker-controls">
+            <input id="jump-frame" type="number" min="1" inputmode="numeric">
+            <button id="frame-picker-toggle" class="secondary" type="button" aria-expanded="false" aria-controls="sender-frame-map" aria-label="Choose frame from grid">▦</button>
+            <button id="go-frame" class="secondary" type="button">Show code</button>
+          </div>
+          <div id="sender-frame-map" class="frame-map sender-frame-map" aria-label="Choose a frame to display" hidden></div>
+        </div>
         <p>For a hard-to-read code, try a larger display, less glare, or the less-dense QR option.</p>
         <label for="qr-density">QR display</label>
         <select id="qr-density"><option value="M">Standard error correction</option><option value="L">Less dense (less error correction)</option></select>

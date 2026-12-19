@@ -35,13 +35,17 @@
       const button = document.createElement('button'); button.type = 'button'; button.className = 'frame-button sender-frame';
       button.textContent = String(index + 1); button.dataset.frame = String(index + 1);
       button.setAttribute('aria-label', `Show sender frame ${index + 1}`);
-      button.addEventListener('click', () => { pause(); current = index; draw(); });
+      button.addEventListener('click', () => {
+        pause(); current = index; $('jump-frame').value = String(index + 1);
+        map.hidden = true; $('frame-picker-toggle').setAttribute('aria-expanded', 'false');
+        draw();
+      });
       map.append(button);
     });
   }
   $('prepare-file').addEventListener('click', async () => {
     if (preparing) return;
-    pause(); frames = []; $('clear-sender').hidden = true; $('file-canvas').hidden = true; $('frame-controls').hidden = true; $('frame-options').hidden = true;
+    pause(); frames = []; $('sender-frame-map').hidden = true; $('frame-picker-toggle').setAttribute('aria-expanded', 'false'); $('clear-sender').hidden = true; $('file-canvas').hidden = true; $('frame-controls').hidden = true; $('frame-options').hidden = true;
     const file = $('send-file').files?.[0];
     if (!file) { $('send-status').textContent = 'Choose a file first.'; return; }
     if (file.size > OptiCodec.MAX_BYTES) { $('send-status').textContent = 'Choose a file no larger than 64 KiB.'; return; }
@@ -53,7 +57,7 @@
   $('clear-sender').addEventListener('click', () => {
     if (preparing || !frames.length) return;
     if (!confirm('Clear the prepared file from this device?')) return;
-    pause(); frames = []; current = 0; $('send-file').value = ''; $('sender-frame-map').replaceChildren();
+    pause(); frames = []; current = 0; $('send-file').value = ''; $('sender-frame-map').replaceChildren(); $('sender-frame-map').hidden = true; $('frame-picker-toggle').setAttribute('aria-expanded', 'false');
     $('clear-sender').hidden = true; $('file-canvas').hidden = true;
     $('frame-controls').hidden = true; $('frame-options').hidden = true;
     $('send-status').textContent = 'No file selected.';
@@ -61,12 +65,22 @@
   $('previous-frame').addEventListener('click', () => { pause(); if (current > 0) { current--; draw(); } });
   $('next-frame').addEventListener('click', () => { pause(); if (current < frames.length - 1) { current++; draw(); } });
   $('toggle-play').addEventListener('click', () => { if (timer) pause(); else play(); draw(); });
+  $('frame-picker-toggle').addEventListener('click', () => {
+    const map = $('sender-frame-map');
+    map.hidden = !map.hidden;
+    $('frame-picker-toggle').setAttribute('aria-expanded', String(!map.hidden));
+  });
+  $('sender-frame-map').addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    $('sender-frame-map').hidden = true; $('frame-picker-toggle').setAttribute('aria-expanded', 'false');
+    $('frame-picker-toggle').focus();
+  });
   $('frame-speed').addEventListener('change', () => { if (timer) play(); });
   $('qr-density').addEventListener('change', () => { if (frames.length) draw(); });
   $('go-frame').addEventListener('click', () => {
     const number = Number($('jump-frame').value);
     if (!Number.isInteger(number) || number < 1 || number > frames.length) { $('send-status').textContent = `Enter a code number between 1 and ${frames.length}.`; return; }
-    pause(); current = number - 1; draw();
+    pause(); current = number - 1; $('sender-frame-map').hidden = true; $('frame-picker-toggle').setAttribute('aria-expanded', 'false'); draw();
   });
   window.addEventListener('pagehide', pause);
   function render() {
