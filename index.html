@@ -10,6 +10,7 @@
   <script src="vendor/qrcode-generator.js" defer></script>
   <script src="file-codec.js" defer></script>
   <script src="transfer.js" defer></script>
+  <script src="experimental-video/video-reader.js" defer></script>
   <script src="generator.js" defer></script>
   <script src="app.js" defer></script>
   <script src="offline.js" defer></script>
@@ -27,7 +28,7 @@
       <p>Choose a file up to 64 KiB. The QR codes repeat automatically until the receiving device has them all.</p>
       <label for="send-file">Choose a file</label>
       <input id="send-file" type="file">
-      <div class="actions"><button id="prepare-file" type="button">Prepare file</button></div>
+      <div class="actions"><button id="prepare-file" type="button">Prepare file</button><button id="clear-sender" class="secondary" type="button" hidden>Clear sender</button></div>
       <p id="send-status" role="status">No file selected.</p>
       <canvas id="file-canvas" width="400" height="400" hidden aria-label="File transfer QR code"></canvas>
       <div id="frame-controls" class="actions" hidden><button id="previous-frame" class="secondary" type="button">Previous</button><button id="toggle-play" type="button">Pause</button><button id="next-frame" class="secondary" type="button">Next</button></div>
@@ -61,12 +62,16 @@
         <button id="start" type="button" disabled>Use camera</button>
         <button id="import" class="secondary" type="button">Import photo</button>
         <input id="image" type="file" accept="image/*" hidden>
+        <button id="import-video" class="secondary" type="button">Import recorded video (experimental)</button>
+        <input id="video-file" type="file" accept="video/*" hidden>
+        <button id="cancel-video" class="secondary" type="button" hidden>Cancel video analysis</button>
       </div>
       <div id="camera-area" hidden>
         <video id="video" playsinline muted aria-label="Live camera preview"></video>
         <div class="actions"><button id="capture" type="button">Capture frame</button><button id="stop" class="secondary" type="button">Stop camera</button></div>
       </div>
       <p id="status" class="status" aria-live="polite">Choose a capture method to begin.</p>
+      <p id="video-progress" role="status"></p>
       <div id="file-workspace" aria-live="polite"><h3>Received files</h3><p id="empty-workspace">No files received yet.</p><div id="file-list"></div></div>
       <div id="result" class="result" hidden><h3>Decoded text</h3><p>Only use synthetic test content. A decoded code does not confirm a file transfer.</p><pre id="decoded"></pre></div>
     </section>

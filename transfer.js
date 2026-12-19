@@ -2,6 +2,8 @@
   const $ = id => document.getElementById(id);
   const receiver = OptiCodec.createReceiver();
   let frames = [], current = 0, preparing = false, timer, repairId;
+  window.OptiUpdate = window.OptiUpdate || {};
+  window.OptiUpdate.hasUnsavedWork = () => preparing || !!window.OptiUpdate.videoProcessing || frames.length > 0 || receiver.list().length > 0;
   function pause() { clearInterval(timer); timer = undefined; $('toggle-play').textContent = 'Play'; }
   function play() {
     if (frames.length < 2) return;
@@ -27,14 +29,22 @@
   }
   $('prepare-file').addEventListener('click', async () => {
     if (preparing) return;
-    pause(); frames = []; $('file-canvas').hidden = true; $('frame-controls').hidden = true; $('frame-options').hidden = true;
+    pause(); frames = []; $('clear-sender').hidden = true; $('file-canvas').hidden = true; $('frame-controls').hidden = true; $('frame-options').hidden = true;
     const file = $('send-file').files?.[0];
     if (!file) { $('send-status').textContent = 'Choose a file first.'; return; }
     if (file.size > OptiCodec.MAX_BYTES) { $('send-status').textContent = 'Choose a file no larger than 64 KiB.'; return; }
     preparing = true; $('prepare-file').disabled = true; $('send-status').textContent = 'Preparing file locally…';
-    try { frames = await OptiCodec.createFrames(new Uint8Array(await file.arrayBuffer()), file.name); current = 0; play(); draw(); }
+    try { frames = await OptiCodec.createFrames(new Uint8Array(await file.arrayBuffer()), file.name); current = 0; $('clear-sender').hidden = false; play(); draw(); }
     catch (error) { frames = []; $('send-status').textContent = error.message || 'Could not prepare this file.'; }
     finally { preparing = false; $('prepare-file').disabled = false; }
+  });
+  $('clear-sender').addEventListener('click', () => {
+    if (preparing || !frames.length) return;
+    if (!confirm('Clear the prepared file from this device?')) return;
+    pause(); frames = []; current = 0; $('send-file').value = '';
+    $('clear-sender').hidden = true; $('file-canvas').hidden = true;
+    $('frame-controls').hidden = true; $('frame-options').hidden = true;
+    $('send-status').textContent = 'No file selected.';
   });
   $('previous-frame').addEventListener('click', () => { pause(); if (current > 0) { current--; draw(); } });
   $('next-frame').addEventListener('click', () => { pause(); if (current < frames.length - 1) { current++; draw(); } });
@@ -100,8 +110,17 @@
       $('status').textContent = `Showing requested code ${request.index}. Point the receiver at the code above.`;
     } catch { $('status').textContent = 'Invalid repair request.'; }
   }, receive: async text => {
-    try { const file = await receiver.accept(text); $('status').textContent = file.state === 'Verified' ? 'File verified. You can download it below.' : `Captured ${file.received} of ${file.total} codes for ${file.name}.`; }
+    let outcome = 'rejected';
+    try {
+      const id = OptiCodec.parse(text).id;
+      const before = receiver.list().find(file => file.id === id)?.received || 0;
+      const file = await receiver.accept(text);
+      outcome = file.received > before ? 'unique' : 'duplicate';
+      if (outcome === 'duplicate') return {outcome};
+      $('status').textContent = file.state === 'Verified' ? 'File verified. You can download it below.' : `Captured ${file.received} of ${file.total} codes for ${file.name}.`;
+    }
     catch (error) { $('status').textContent = error.message || 'Could not accept this code.'; }
     render();
+    return {outcome};
   }};
 })();
