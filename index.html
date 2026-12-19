@@ -19,18 +19,18 @@
     <header>
       <p class="eyebrow">OPTILINK / EARLY PROTOTYPE</p>
       <h1>Transfer by QR code</h1>
-      <p class="intro">Send a small file using a sequence of QR codes. Capture each code on the other device and download it after verification.</p>
+      <p class="intro">Send a small file using a sequence of QR codes. Point the other device at the screen and download after verification.</p>
     </header>
     <p id="offline-status" role="status">Checking offline availability…</p>
     <section class="panel send-panel" aria-labelledby="file-send-title">
       <h2 id="file-send-title">Send a file</h2>
-      <p>Choose a file up to 64 KiB. Each QR code must be captured on the receiving device.</p>
+      <p>Choose a file up to 64 KiB. The QR codes repeat automatically until the receiving device has them all.</p>
       <label for="send-file">Choose a file</label>
       <input id="send-file" type="file">
       <div class="actions"><button id="prepare-file" type="button">Prepare file</button></div>
       <p id="send-status" role="status">No file selected.</p>
       <canvas id="file-canvas" width="400" height="400" hidden aria-label="File transfer QR code"></canvas>
-      <div id="frame-controls" class="actions" hidden><button id="previous-frame" class="secondary" type="button">Previous</button><button id="next-frame" type="button">Next</button></div>
+      <div id="frame-controls" class="actions" hidden><button id="previous-frame" class="secondary" type="button">Previous</button><button id="toggle-play" type="button">Pause</button><button id="next-frame" class="secondary" type="button">Next</button></div>
       <p>Displaying all codes does not confirm receipt. Check that the other device says Verified.</p>
     </section>
     <section aria-labelledby="send-title" class="panel send-panel">
@@ -46,7 +46,7 @@
     </section>
     <section aria-labelledby="capture-title" class="panel">
       <div class="heading"><div><p class="eyebrow">MILESTONE 0</p><h2 id="capture-title">Receive a QR code</h2></div><span class="badge">Prototype</span></div>
-      <p>Capture each file QR code from the other screen, or choose a photo. Decoding happens on this device.</p>
+      <p>Start the camera and point it at the other screen. The camera scans continuously; you can also import a photo.</p>
       <p id="support" class="notice" role="status">Checking browser support…</p>
       <div class="actions">
         <button id="start" type="button" disabled>Use camera</button>

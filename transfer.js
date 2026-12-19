@@ -1,7 +1,13 @@
 (() => {
   const $ = id => document.getElementById(id);
   const receiver = OptiCodec.createReceiver();
-  let frames = [], current = 0, preparing = false;
+  let frames = [], current = 0, preparing = false, timer;
+  function pause() { clearInterval(timer); timer = undefined; $('toggle-play').textContent = 'Play'; }
+  function play() {
+    if (frames.length < 2) return;
+    pause(); $('toggle-play').textContent = 'Pause';
+    timer = setInterval(() => { current = (current + 1) % frames.length; draw(); }, 1500);
+  }
   function draw() {
     const canvas = $('file-canvas'), qr = qrcode(0, 'M');
     qr.addData(frames[current], 'Byte'); qr.make();
@@ -11,21 +17,24 @@
     for (let y = 0; y < count; y++) for (let x = 0; x < count; x++) if (qr.isDark(y, x)) ctx.fillRect((x + 4) * scale, (y + 4) * scale, scale, scale);
     canvas.hidden = false; $('frame-controls').hidden = false;
     $('previous-frame').disabled = current === 0; $('next-frame').disabled = current === frames.length - 1;
-    $('send-status').textContent = `QR code ${current + 1} of ${frames.length}. Capture this code, then choose Next.`;
+    $('toggle-play').disabled = frames.length < 2;
+    $('send-status').textContent = `QR code ${current + 1} of ${frames.length}. ${timer ? 'Playing in a loop.' : 'Paused.'}`;
   }
   $('prepare-file').addEventListener('click', async () => {
     if (preparing) return;
-    frames = []; $('file-canvas').hidden = true; $('frame-controls').hidden = true;
+    pause(); frames = []; $('file-canvas').hidden = true; $('frame-controls').hidden = true;
     const file = $('send-file').files?.[0];
     if (!file) { $('send-status').textContent = 'Choose a file first.'; return; }
     if (file.size > OptiCodec.MAX_BYTES) { $('send-status').textContent = 'Choose a file no larger than 64 KiB.'; return; }
     preparing = true; $('prepare-file').disabled = true; $('send-status').textContent = 'Preparing file locally…';
-    try { frames = await OptiCodec.createFrames(new Uint8Array(await file.arrayBuffer()), file.name); current = 0; draw(); }
+    try { frames = await OptiCodec.createFrames(new Uint8Array(await file.arrayBuffer()), file.name); current = 0; play(); draw(); }
     catch (error) { frames = []; $('send-status').textContent = error.message || 'Could not prepare this file.'; }
     finally { preparing = false; $('prepare-file').disabled = false; }
   });
-  $('previous-frame').addEventListener('click', () => { if (current > 0) { current--; draw(); } });
-  $('next-frame').addEventListener('click', () => { if (current < frames.length - 1) { current++; draw(); } });
+  $('previous-frame').addEventListener('click', () => { pause(); if (current > 0) { current--; draw(); } });
+  $('next-frame').addEventListener('click', () => { pause(); if (current < frames.length - 1) { current++; draw(); } });
+  $('toggle-play').addEventListener('click', () => { if (timer) pause(); else play(); draw(); });
+  window.addEventListener('pagehide', pause);
   function render() {
     const list = $('file-list'); list.replaceChildren(); const files = receiver.list(); $('empty-workspace').hidden = files.length > 0;
     for (const file of files) {

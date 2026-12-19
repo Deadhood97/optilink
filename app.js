@@ -8,12 +8,14 @@ let detector;
 let stream;
 let generation = 0;
 let busy = false;
+let scanTimer;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAX_PIXELS = 16_000_000;
 
 function say(message) { status.textContent = message; }
 function stopCamera() {
   generation++;
+  clearTimeout(scanTimer);
   if (stream) stream.getTracks().forEach((track) => track.stop());
   stream = undefined;
   video.srcObject = null;
@@ -21,12 +23,11 @@ function stopCamera() {
   start.disabled = !detector && typeof jsQR !== 'function';
 }
 function fail(message) { say(message); }
-async function decode(source) {
+async function decode(source, automatic = false) {
   if (!detector && typeof jsQR !== 'function') return fail('QR decoding is unavailable in this browser.');
   if (busy) return;
   busy = true;
-  $('result').hidden = true;
-  say('Looking for a QR code…');
+  if (!automatic) { $('result').hidden = true; say('Looking for a QR code…'); }
   try {
     let codes = [];
     if (detector) {
@@ -45,8 +46,8 @@ async function decode(source) {
       const code = jsQR(pixels.data, width, height);
       if (code) codes = [{rawValue: code.data}];
     }
-    if (!codes.length) return fail('No QR code found. Adjust the image or try another capture.');
-    if (window.OptiTransfer && codes[0].rawValue.startsWith('OL1:')) {
+    if (!codes.length) { if (!automatic) fail('No QR code found. Adjust the image or try another capture.'); return; }
+    if (window.OptiTransfer && codes[0].rawValue.startsWith('OL2:')) {
       await window.OptiTransfer.receive(codes[0].rawValue);
       return;
     }
@@ -54,7 +55,7 @@ async function decode(source) {
     $('result').hidden = false;
     say(codes.length > 1 ? 'Multiple codes found; showing the first.' : 'QR code decoded on this device.');
   } catch {
-    fail('Could not read this image. Try a clearer image or another capture.');
+    if (!automatic) fail('Could not read this image. Try a clearer image or another capture.');
   } finally { busy = false; }
 }
 start.addEventListener('click', async () => {
@@ -69,7 +70,15 @@ start.addEventListener('click', async () => {
     video.srcObject = stream;
     cameraArea.hidden = false;
     await video.play();
-    if (request === generation) say('Point the camera at a QR code, then capture a frame.');
+    if (request === generation) {
+      say('Scanning automatically. Point the camera at the QR codes.');
+      const scan = async () => {
+        if (request !== generation) return;
+        if (video.videoWidth && video.videoHeight) await decode(video, true);
+        if (request === generation) scanTimer = setTimeout(scan, 400);
+      };
+      scan();
+    }
   } catch {
     if (request !== generation) return;
     stopCamera();

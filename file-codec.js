@@ -1,9 +1,9 @@
 (function (root) {
   'use strict';
-  const CHUNK = 120, MAX_BYTES = 65536, MAX_FILES = 5, PREFIX = 'OL1:';
+  const CHUNK = 480, MAX_BYTES = 65536, MAX_FILES = 5, PREFIX = 'OL2:';
   const bytesToBase64 = bytes => btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(''));
   function base64ToBytes(value) {
-    if (typeof value !== 'string' || value.length > 160 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) throw Error('Invalid frame data.');
+    if (typeof value !== 'string' || value.length > 640 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) throw Error('Invalid frame data.');
     const raw = atob(value);
     return Uint8Array.from(raw, c => c.charCodeAt(0));
   }
@@ -20,12 +20,12 @@
     if (!(bytes instanceof Uint8Array) || bytes.length > MAX_BYTES) throw Error('Choose a file no larger than 64 KiB.');
     const digest = await hash(bytes), id = Array.from(root.crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
     const total = Math.max(1, Math.ceil(bytes.length / CHUNK)), filename = safeName(name);
-    return Array.from({length: total}, (_, index) => PREFIX + JSON.stringify({v:1,id,n:filename,s:bytes.length,t:total,i:index,h:digest,d:bytesToBase64(bytes.slice(index * CHUNK, (index + 1) * CHUNK))}).replace(/[\u007f-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')));
+    return Array.from({length: total}, (_, index) => PREFIX + JSON.stringify({v:2,id,n:filename,s:bytes.length,t:total,i:index,h:digest,d:bytesToBase64(bytes.slice(index * CHUNK, (index + 1) * CHUNK))}).replace(/[\u007f-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')));
   }
   function parse(text) {
-    if (typeof text !== 'string' || !text.startsWith(PREFIX) || text.length > 1200) throw Error('Invalid OptiLink frame.');
+    if (typeof text !== 'string' || !text.startsWith(PREFIX) || text.length > 1600) throw Error('Invalid OptiLink frame.');
     let frame; try { frame = JSON.parse(text.slice(PREFIX.length)); } catch { throw Error('Invalid OptiLink frame.'); }
-    if (!frame || frame.v !== 1 || !/^[0-9a-f]{24}$/.test(frame.id) || typeof frame.n !== 'string' || !frame.n || frame.n.length > 80 || safeName(frame.n) !== frame.n || !Number.isInteger(frame.s) || frame.s < 0 || frame.s > MAX_BYTES || frame.t !== Math.max(1, Math.ceil(frame.s / CHUNK)) || !Number.isInteger(frame.i) || frame.i < 0 || frame.i >= frame.t || !/^[0-9a-f]{64}$/.test(frame.h)) throw Error('Invalid frame metadata.');
+    if (!frame || frame.v !== 2 || !/^[0-9a-f]{24}$/.test(frame.id) || typeof frame.n !== 'string' || !frame.n || frame.n.length > 80 || safeName(frame.n) !== frame.n || !Number.isInteger(frame.s) || frame.s < 0 || frame.s > MAX_BYTES || frame.t !== Math.max(1, Math.ceil(frame.s / CHUNK)) || !Number.isInteger(frame.i) || frame.i < 0 || frame.i >= frame.t || !/^[0-9a-f]{64}$/.test(frame.h)) throw Error('Invalid frame metadata.');
     const data = base64ToBytes(frame.d), expected = frame.i === frame.t - 1 ? frame.s - frame.i * CHUNK : CHUNK;
     if (data.length !== expected || bytesToBase64(data) !== frame.d) throw Error('Invalid frame length.');
     return {...frame, data};
