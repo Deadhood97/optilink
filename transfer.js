@@ -6,23 +6,24 @@
   function play() {
     if (frames.length < 2) return;
     pause(); $('toggle-play').textContent = 'Pause';
-    timer = setInterval(() => { current = (current + 1) % frames.length; draw(); }, 1500);
+    timer = setInterval(() => { current = (current + 1) % frames.length; draw(); }, Number($('frame-speed').value));
   }
   function draw() {
-    const canvas = $('file-canvas'), qr = qrcode(0, 'M');
+    const canvas = $('file-canvas'), qr = qrcode(0, $('qr-density').value);
     qr.addData(frames[current], 'Byte'); qr.make();
     const count = qr.getModuleCount(), scale = Math.max(1, Math.floor(500 / (count + 8)));
     canvas.width = canvas.height = (count + 8) * scale;
     const ctx = canvas.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.fillStyle = '#000';
     for (let y = 0; y < count; y++) for (let x = 0; x < count; x++) if (qr.isDark(y, x)) ctx.fillRect((x + 4) * scale, (y + 4) * scale, scale, scale);
-    canvas.hidden = false; $('frame-controls').hidden = false;
+    canvas.hidden = false; $('frame-controls').hidden = false; $('frame-options').hidden = false;
+    $('jump-frame').max = frames.length;
     $('previous-frame').disabled = current === 0; $('next-frame').disabled = current === frames.length - 1;
     $('toggle-play').disabled = frames.length < 2;
     $('send-status').textContent = `QR code ${current + 1} of ${frames.length}. ${timer ? 'Playing in a loop.' : 'Paused.'}`;
   }
   $('prepare-file').addEventListener('click', async () => {
     if (preparing) return;
-    pause(); frames = []; $('file-canvas').hidden = true; $('frame-controls').hidden = true;
+    pause(); frames = []; $('file-canvas').hidden = true; $('frame-controls').hidden = true; $('frame-options').hidden = true;
     const file = $('send-file').files?.[0];
     if (!file) { $('send-status').textContent = 'Choose a file first.'; return; }
     if (file.size > OptiCodec.MAX_BYTES) { $('send-status').textContent = 'Choose a file no larger than 64 KiB.'; return; }
@@ -34,6 +35,13 @@
   $('previous-frame').addEventListener('click', () => { pause(); if (current > 0) { current--; draw(); } });
   $('next-frame').addEventListener('click', () => { pause(); if (current < frames.length - 1) { current++; draw(); } });
   $('toggle-play').addEventListener('click', () => { if (timer) pause(); else play(); draw(); });
+  $('frame-speed').addEventListener('change', () => { if (timer) play(); });
+  $('qr-density').addEventListener('change', () => { if (frames.length) draw(); });
+  $('go-frame').addEventListener('click', () => {
+    const number = Number($('jump-frame').value);
+    if (!Number.isInteger(number) || number < 1 || number > frames.length) { $('send-status').textContent = `Enter a code number between 1 and ${frames.length}.`; return; }
+    pause(); current = number - 1; draw();
+  });
   window.addEventListener('pagehide', pause);
   function render() {
     const list = $('file-list'); list.replaceChildren(); const files = receiver.list(); $('empty-workspace').hidden = files.length > 0;
@@ -51,7 +59,13 @@
       }
       const clear = document.createElement('button'); clear.type = 'button'; clear.className = 'secondary'; clear.textContent = 'Clear';
       clear.addEventListener('click', () => { if (file.state === 'Receiving' && !confirm('Clear this unfinished file?')) return; receiver.clear(file.id); render(); });
-      actions.append(clear); row.append(title, detail, actions); list.append(row);
+      actions.append(clear); row.append(title, detail);
+      if (file.state === 'Receiving' && file.missing.length) {
+        const missing = document.createElement('p');
+        missing.textContent = `Missing code numbers: ${file.missing.join(', ')}`;
+        row.append(missing);
+      }
+      row.append(actions); list.append(row);
     }
   }
   window.OptiTransfer = {receive: async text => {

@@ -31,6 +31,15 @@
       <p id="send-status" role="status">No file selected.</p>
       <canvas id="file-canvas" width="400" height="400" hidden aria-label="File transfer QR code"></canvas>
       <div id="frame-controls" class="actions" hidden><button id="previous-frame" class="secondary" type="button">Previous</button><button id="toggle-play" type="button">Pause</button><button id="next-frame" class="secondary" type="button">Next</button></div>
+      <div id="frame-options" hidden>
+        <label for="frame-speed">Speed</label>
+        <select id="frame-speed"><option value="800">Fast (0.8 seconds per code)</option><option value="1500">Normal (1.5 seconds per code)</option><option value="3000">Slow (3 seconds per code)</option></select>
+        <label for="jump-frame">Go to code number</label>
+        <input id="jump-frame" type="number" min="1" inputmode="numeric"> <button id="go-frame" class="secondary" type="button">Show code</button>
+        <p>For a hard-to-read code, try a larger display, less glare, or the less-dense QR option.</p>
+        <label for="qr-density">QR display</label>
+        <select id="qr-density"><option value="M">Standard error correction</option><option value="L">Less dense (less error correction)</option></select>
+      </div>
       <p>Displaying all codes does not confirm receipt. Check that the other device says Verified.</p>
     </section>
     <section aria-labelledby="send-title" class="panel send-panel">

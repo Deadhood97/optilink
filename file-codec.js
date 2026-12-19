@@ -57,7 +57,7 @@
       }
       return snapshot(item);
     }
-    function snapshot(item) { return {id:item.id, name:item.name, size:item.size, total:item.total, received:item.chunks.size, state:item.state}; }
+    function snapshot(item) { return {id:item.id, name:item.name, size:item.size, total:item.total, received:item.chunks.size, state:item.state, missing:Array.from({length:item.total}, (_, i) => i + 1).filter(i => !item.chunks.has(i - 1))}; }
     return {accept, list: () => Array.from(files.values(), snapshot), clear: id => files.delete(id), download: id => { const item = files.get(id); if (!item || item.state !== 'Verified') throw Error('File is not verified.'); return item.bytes.slice(); }};
   }
   const api = {createFrames, createReceiver, parse, MAX_BYTES, PREFIX};
