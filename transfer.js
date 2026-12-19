@@ -1,20 +1,24 @@
 (() => {
   const $ = id => document.getElementById(id);
   const receiver = OptiCodec.createReceiver();
-  let frames = [], current = 0, preparing = false, timer;
+  let frames = [], current = 0, preparing = false, timer, repairId;
   function pause() { clearInterval(timer); timer = undefined; $('toggle-play').textContent = 'Play'; }
   function play() {
     if (frames.length < 2) return;
     pause(); $('toggle-play').textContent = 'Pause';
     timer = setInterval(() => { current = (current + 1) % frames.length; draw(); }, Number($('frame-speed').value));
   }
-  function draw() {
-    const canvas = $('file-canvas'), qr = qrcode(0, $('qr-density').value);
-    qr.addData(frames[current], 'Byte'); qr.make();
+  function drawQR(canvas, value, correction) {
+    const qr = qrcode(0, correction);
+    qr.addData(value, 'Byte'); qr.make();
     const count = qr.getModuleCount(), scale = Math.max(1, Math.floor(500 / (count + 8)));
     canvas.width = canvas.height = (count + 8) * scale;
     const ctx = canvas.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.fillStyle = '#000';
     for (let y = 0; y < count; y++) for (let x = 0; x < count; x++) if (qr.isDark(y, x)) ctx.fillRect((x + 4) * scale, (y + 4) * scale, scale, scale);
+  }
+  function draw() {
+    const canvas = $('file-canvas');
+    drawQR(canvas, frames[current], $('qr-density').value);
     canvas.hidden = false; $('frame-controls').hidden = false; $('frame-options').hidden = false;
     $('jump-frame').max = frames.length;
     $('previous-frame').disabled = current === 0; $('next-frame').disabled = current === frames.length - 1;
@@ -64,11 +68,38 @@
         const missing = document.createElement('p');
         missing.textContent = `Missing code numbers: ${file.missing.join(', ')}`;
         row.append(missing);
+        const repair = document.createElement('button'); repair.type = 'button'; repair.className = 'secondary'; repair.textContent = 'Show repair QR';
+        repair.addEventListener('click', () => {
+          repairId = file.id;
+          if (!$('camera-area').hidden) $('stop').click();
+          render();
+        });
+        actions.prepend(repair);
+        if (repairId === file.id) {
+          const instructions = document.createElement('p');
+          instructions.textContent = `On the sender, select Use camera and scan this repair QR. It will show missing code ${file.missing[0]}. Then restart this camera and scan that code.`;
+          const repairCanvas = document.createElement('canvas');
+          repairCanvas.className = 'repair-canvas';
+          repairCanvas.setAttribute('aria-label', `Repair QR for missing code ${file.missing[0]}`);
+          drawQR(repairCanvas, OptiCodec.createRepair(file.id, file.missing[0]), 'M');
+          row.append(instructions, repairCanvas);
+        }
       }
       row.append(actions); list.append(row);
     }
   }
-  window.OptiTransfer = {receive: async text => {
+  window.OptiTransfer = {repair: text => {
+    try {
+      const request = OptiCodec.parseRepair(text);
+      if (!frames.length || OptiCodec.parse(frames[0]).id !== request.id || request.index > frames.length) {
+        $('status').textContent = 'This repair request does not match the file currently prepared here.';
+        return;
+      }
+      pause(); current = request.index - 1; draw();
+      if (!$('camera-area').hidden) $('stop').click();
+      $('status').textContent = `Showing requested code ${request.index}. Point the receiver at the code above.`;
+    } catch { $('status').textContent = 'Invalid repair request.'; }
+  }, receive: async text => {
     try { const file = await receiver.accept(text); $('status').textContent = file.state === 'Verified' ? 'File verified. You can download it below.' : `Captured ${file.received} of ${file.total} codes for ${file.name}.`; }
     catch (error) { $('status').textContent = error.message || 'Could not accept this code.'; }
     render();
