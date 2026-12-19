@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>OptiLink — capture feasibility</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="vendor/jsQR.js" defer></script>
+  <script src="vendor/qrcode-generator.js" defer></script>
+  <script src="generator.js" defer></script>
+  <script src="app.js" defer></script>
+  <script src="offline.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <p class="eyebrow">OPTILINK / EARLY PROTOTYPE</p>
+      <h1>Test an optical capture</h1>
+      <p class="intro">An early feasibility test for transferring files between devices using screens and cameras. This build only reads a single QR code; file transfer is not available yet.</p>
+    </header>
+    <p id="offline-status" role="status">Checking offline availability…</p>
+    <section aria-labelledby="send-title" class="panel send-panel">
+      <h2 id="send-title">Display a test QR code</h2>
+      <p>Enter synthetic test text using printable English characters. This prototype does not send files.</p>
+      <form id="qr-form">
+        <label for="qr-text">Test text (up to 200 characters)</label>
+        <textarea id="qr-text" maxlength="200" rows="3" required>OptiLink synthetic test</textarea>
+        <button type="submit">Generate QR code</button>
+      </form>
+      <p id="qr-status" role="status" aria-live="polite"></p>
+      <canvas id="qr-canvas" width="400" height="400" hidden aria-label="Generated QR code containing the test text"></canvas>
+    </section>
+    <section aria-labelledby="capture-title" class="panel">
+      <div class="heading"><div><p class="eyebrow">MILESTONE 0</p><h2 id="capture-title">Receive a QR code</h2></div><span class="badge">Prototype</span></div>
+      <p>Use a synthetic test code on another screen, or choose a photo. Decoding happens on this device.</p>
+      <p id="support" class="notice" role="status">Checking browser support…</p>
+      <div class="actions">
+        <button id="start" type="button" disabled>Use camera</button>
+        <button id="import" class="secondary" type="button">Import photo</button>
+        <input id="image" type="file" accept="image/*" hidden>
+      </div>
+      <div id="camera-area" hidden>
+        <video id="video" playsinline muted aria-label="Live camera preview"></video>
+        <div class="actions"><button id="capture" type="button">Capture frame</button><button id="stop" class="secondary" type="button">Stop camera</button></div>
+      </div>
+      <p id="status" class="status" aria-live="polite">Choose a capture method to begin.</p>
+      <div id="result" class="result" hidden><h3>Decoded text</h3><p>Only use synthetic test content. A decoded code does not confirm a file transfer.</p><pre id="decoded"></pre></div>
+    </section>
+    <footer><p>Camera access requires HTTPS or localhost and your permission. If this browser cannot decode QR codes, try another supported browser.</p><p>Codes are visible to anyone who can see the screen. Use only approved devices and data.</p></footer>
+  </main>
+</body>
+</html>
