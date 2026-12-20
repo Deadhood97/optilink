@@ -3,7 +3,7 @@
   const receiver = OptiCodec.createReceiver();
   const fragmentCollector = window.OptiFragments.createCollector();
   let frames = [], current = 0, preparing = false, timer, repairId, repairIndex;
-  let splitFrames = [], splitIndex = 0, splitTimer;
+  let splitFrames = [], splitIndex = 0, splitTimer, selectiveQueue;
   function stopSplit() { clearInterval(splitTimer); splitTimer = undefined; }
   function closeSplit() { stopSplit(); splitFrames = []; $('split-area').hidden = true; if (frames.length) $('file-canvas').hidden = false; }
   function drawSplit() {
@@ -57,7 +57,7 @@
     try {
       await receiverAudio.enableSpeaker();
       if (generation !== audioGeneration) return;
-      speaking = true; const existing = receiver.list().find(file => file.state === 'Receiving' || file.state === 'Verified'); if (existing) announcedId = existing.id; feedbackTimer = setInterval(sendFeedback, 2000); sendFeedback(); $('acoustic-speak').hidden = true; $('acoustic-speak-stop').hidden = false; $('acoustic-receive-status').textContent = 'Sound feedback enabled.';
+      speaking = true; feedbackTimer = setInterval(sendFeedback, 2000); sendFeedback(); $('acoustic-speak').hidden = true; $('acoustic-speak-stop').hidden = false; $('acoustic-receive-status').textContent = 'Sound feedback enabled.';
     } catch { $('acoustic-receive-status').textContent = 'Sound playback unavailable. Optical transfer remains available.'; }
   });
   $('acoustic-speak-stop')?.addEventListener('click', stopReceiverAudio);
@@ -72,7 +72,7 @@
   }
   function announce(file) {
     if (!speaking) return;
-    if (!announcedId) announcedId = file.id;
+    if (!announcedId || (announcedId !== file.id && receiver.list().find(item => item.id === announcedId)?.state === 'Verified' && file.state === 'Receiving')) { announcedId = file.id; feedback?.reset(); }
     if (announcedId !== file.id) return;
     feedback?.progress(file, Date.now());
     sendFeedback();
@@ -85,7 +85,12 @@
     if (frames.length < 2) return;
     pause(); $('toggle-play').textContent = 'Pause';
     window.OptiLog?.record('playback_started', {intervalMs:Number($('frame-speed').value), total:frames.length});
-    timer = setInterval(() => { current = (current + 1) % frames.length; draw(); }, Number($('frame-speed').value));
+    timer = setInterval(() => {
+      const queue = selectiveQueue?.list() || frames.map((_, index) => index + 1);
+      const position = queue.indexOf(current + 1);
+      const next = queue[position < 0 ? 0 : (position + 1) % queue.length] - 1;
+      if (next !== current) { current = next; draw(); }
+    }, Number($('frame-speed').value));
   }
   function drawQR(canvas, value, correction) {
     const qr = qrcode(0, correction);
@@ -130,7 +135,7 @@
     try {
       const nextFrames = await OptiCodec.createFrames(new Uint8Array(await file.arrayBuffer()), file.name);
       if (frames.length && !confirm('Replace the prepared file? Previously received frames will not match the new transfer.')) { $('send-status').textContent = 'Kept the prepared file.'; return; }
-      closeSplit(); pause(); readySeen = false; frames = nextFrames; current = 0; window.OptiLog?.record('file_prepared', {bytes:file.size, frames:frames.length});
+      closeSplit(); pause(); readySeen = false; frames = nextFrames; current = 0; selectiveQueue = window.OptiSnapshot?.createQueue(OptiCodec.parse(frames[0]).id, frames.length); window.OptiLog?.record('file_prepared', {bytes:file.size, frames:frames.length});
       $('sender-frame-map').hidden = true; $('frame-picker-toggle').setAttribute('aria-expanded', 'false');
       buildSenderMap(); $('clear-sender').hidden = false;
       if (!document.getElementById('send-workspace')?.hidden) play();
@@ -143,7 +148,7 @@
     if (preparing || !frames.length) return;
     if (!confirm('Clear the prepared file from this device?')) return;
     closeSplit(); $('split-frame').hidden = true;
-    pause(); frames = []; current = 0; $('send-file').value = ''; $('sender-frame-map').replaceChildren(); $('sender-frame-map').hidden = true; $('frame-picker-toggle').setAttribute('aria-expanded', 'false');
+    pause(); frames = []; selectiveQueue = undefined; current = 0; $('send-file').value = ''; $('sender-frame-map').replaceChildren(); $('sender-frame-map').hidden = true; $('frame-picker-toggle').setAttribute('aria-expanded', 'false');
     $('clear-sender').hidden = true; $('file-canvas').hidden = true;
     $('frame-controls').hidden = true; $('frame-options').hidden = true;
     $('send-status').textContent = 'No file selected.';
@@ -257,7 +262,10 @@
       row.append(actions); list.append(row);
     }
   }
-  window.OptiTransfer = {stopReceiverAudio, receiveFragment: async text => {
+  window.OptiTransfer = {stopReceiverAudio, acceptSnapshot: bytes => {
+    if (!selectiveQueue || !frames.length) return false;
+    try { return selectiveQueue.accept(bytes); } catch { return false; }
+  }, receiveFragment: async text => {
     try {
       const fragment = window.OptiFragments.parse(text);
       const file = receiver.list().find(item => item.id === fragment.id);
@@ -297,7 +305,7 @@
       const before = receiver.list().find(file => file.id === id)?.received || 0;
       const file = await receiver.accept(text);
       outcome = file.received > before ? 'unique' : 'duplicate';
-      if (outcome === 'unique') announce(file);
+      if (!$('camera-area').hidden && (outcome === 'unique' || !announcedId)) announce(file);
       fragmentCollector.clearFrame(id, parent.i);
       updateFragmentControls();
       if (outcome === 'duplicate') return {outcome};
