@@ -3,9 +3,9 @@
   const receiver = OptiCodec.createReceiver();
   const fragmentCollector = window.OptiFragments.createCollector();
   let frames = [], current = 0, preparing = false, timer, repairId, repairIndex;
-  let splitFrames = [], splitIndex = 0, splitTimer, selectiveQueue, lastSelectiveAt, ackDisplayed = false, queryRound = 0, outstanding, queryTimer, queryVisible = false, lastQueryAt = 0;
+  let splitFrames = [], splitIndex = 0, splitTimer, selectiveQueue, lastSelectiveAt, ackDisplayed = false, queryRound = 0, outstanding, queryTimer, queryVisible = false, lastQueryAt = 0, retryPending = false;
   const answeredQueries = new Set();
-  let adaptive;
+  let adaptive, lastReceiverId, lastLoggedQuery, lastAcceptedMessage;
   function stopSplit() { clearInterval(splitTimer); splitTimer = undefined; }
   function closeSplit() { stopSplit(); splitFrames = []; $('split-area').hidden = true; if (frames.length) $('file-canvas').hidden = false; }
   function drawSplit() {
@@ -18,6 +18,28 @@
     if (splitFrames.length > 1) splitTimer = setInterval(() => { splitIndex = (splitIndex + 1) % splitFrames.length; drawSplit(); }, Number($('frame-speed').value));
     drawSplit();
   }
+  function soundView(message) { const el = $('sender-live-sound'); if (el) el.textContent = message; }
+  function filterView(missing) {
+    const grid = $('sender-filter-grid'), summary = $('sender-filter-summary');
+    if (!grid || !summary) return;
+    grid.replaceChildren();
+    if (!frames.length) { summary.textContent = 'Waiting for a file.'; return; }
+    if (!missing) { summary.textContent = `No current receiver report. All ${frames.length} frames are in the playback queue.`; return; }
+    const selected = new Set(missing);
+    summary.textContent = `Latest receiver report: ${missing.length} of ${frames.length} frames are queued. The receiver may have scanned more since reporting.`;
+    for (let i = 1; i <= frames.length; i++) {
+      const cell = document.createElement('span'); const queued = selected.has(i);
+      cell.className = `filter-cell ${queued ? 'queued' : 'excluded'}`; cell.textContent = String(i); cell.setAttribute('role','listitem');
+      cell.setAttribute('aria-label', `Frame ${i}: ${queued ? 'in the playback queue' : 'excluded by the latest report'}`); grid.append(cell);
+    }
+  }
+  function receiverView(file) {
+    lastReceiverId = file.id;
+    const bar = $('receiver-progress'), label = $('receiver-progress-label');
+    if (!bar || !label) return;
+    bar.max = file.total; bar.value = file.received;
+    label.textContent = file.state === 'Verified' ? 'File verified and ready to download.' : `${file.received} of ${file.total} frames received. ${file.total - file.received} still needed.`;
+  }
   // Basic tones carry no session ID. Accept them only while a prepared transfer is active.
   let listening = false, speaking = false, readySeen = false, announcedId, audioGeneration = 0, feedbackTimer;
   let snapshotSequence = 0, snapshotDirty = false, lastSnapshot = 0, initialReady = false, completionNotBefore = 0, completionWake;
@@ -25,6 +47,7 @@
   const senderAudio = window.OptiAcoustic?.create({onSignal: signal => {
     window.OptiLog?.record('sound_detected', {signal, listening, prepared: frames.length > 0, ready:readySeen});
     if (!listening || !frames.length || document.getElementById('send-workspace')?.hidden) return;
+    soundView(`Last sound detected: ${signal}. Basic tones are advisory.`);
     if (signal === 'READY') { readySeen = true; $('acoustic-send-status').textContent = 'Receiver detected. Transferring.'; }
     if (signal === 'SEND_MORE' && readySeen && timer && !splitFrames.length && !outstanding && !queryVisible) {
       const speed = $('frame-speed');
@@ -38,6 +61,7 @@
     if (!listening || !frames.length || document.getElementById('send-workspace')?.hidden) return;
     const id = OptiCodec.parse(frames[0]).id;
     if (window.OptiSnapshot?.isComplete(bytes, id, frames.length)) {
+      soundView('Received a completion message for this transfer.');
       if (!ackDisplayed) {
         pause(); closeSplit(); drawQR($('file-canvas'), OptiCodec.createCompletionAck(id), 'M');
         $('file-canvas').hidden = false; ackDisplayed = true; readySeen = false; window.OptiLog?.record('completion_ack_displayed');
@@ -45,13 +69,15 @@
         $('acoustic-send-status').textContent = 'Completion signal received. Confirm verification on the receiver.';
       }
     } else if (window.OptiTransfer?.acceptPolledSnapshot(bytes)) {
-      window.OptiLog?.record('snapshot_accepted', {remaining:selectiveQueue.list().length, frames:selectiveQueue.list()});
+      window.OptiLog?.record('snapshot_accepted', {remaining:selectiveQueue.list().length, frames:selectiveQueue.list()}); lastAcceptedMessage = bytes.slice(); soundView('Received and accepted a missing-frame report.'); filterView(selectiveQueue.list());
       $('acoustic-send-status').textContent = 'Recovering missing data.';
-    } else window.OptiLog?.record('structured_feedback_rejected', {bytes:bytes.length});
+    } else if (lastAcceptedMessage && bytes.length === lastAcceptedMessage.length && bytes.every((value, index) => value === lastAcceptedMessage[index])) {
+      window.OptiLog?.record('snapshot_duplicate'); soundView('Duplicate of the last valid report. Keeping the current queue.');
+    } else { window.OptiLog?.record('structured_feedback_rejected', {bytes:bytes.length}); soundView('Received audio that did not match the active request. Keeping the current queue.'); }
   }, onError: () => { stopSenderAudio(); $('acoustic-send-status').textContent = 'Microphone stopped. Optical transfer remains available.'; }});
   const receiverAudio = window.OptiAcoustic?.create();
   function stopSenderAudio() {
-    if (listening) window.OptiLog?.record('microphone_stopped'); listening = false; readySeen = false; senderAudio?.stop();
+    if (listening) window.OptiLog?.record('microphone_stopped'); listening = false; readySeen = false; senderAudio?.stop(); soundView('Sound feedback is off.');
     if ($('acoustic-listen')) { $('acoustic-listen').hidden = false; $('acoustic-listen-stop').hidden = true; $('acoustic-send-status').textContent = 'Sound feedback is off.'; }
   }
   function stopReceiverAudio() {
@@ -62,7 +88,7 @@
     $('acoustic-listen').disabled = true;
     try {
       const active = await senderAudio.listen();
-      if (active) { window.OptiLog?.record('microphone_enabled'); listening = true; $('acoustic-listen').hidden = true; $('acoustic-listen-stop').hidden = false; $('acoustic-send-status').textContent = 'Listening for receiver feedback.'; }
+      if (active) { window.OptiLog?.record('microphone_enabled'); listening = true; soundView('Listening for receiver feedback.'); $('acoustic-listen').hidden = true; $('acoustic-listen-stop').hidden = false; $('acoustic-send-status').textContent = 'Listening for receiver feedback.'; }
     } catch { window.OptiLog?.record('microphone_failed'); $('acoustic-send-status').textContent = 'Microphone unavailable or permission denied. Optical transfer remains available.'; }
     finally { $('acoustic-listen').disabled = false; }
   });
@@ -110,7 +136,7 @@
   const missingOnly = new Set();
   window.OptiUpdate = window.OptiUpdate || {};
   window.OptiUpdate.hasUnsavedWork = () => preparing || !!window.OptiUpdate.videoProcessing || frames.length > 0 || receiver.list().length > 0 || fragmentCollector.pending() > 0;
-  function pause() { if (timer) window.OptiLog?.record('playback_paused', {frame:current + 1}); clearInterval(timer); timer = undefined; clearTimeout(queryTimer); queryTimer = undefined; queryVisible = false; outstanding = undefined; $('toggle-play').textContent = 'Play'; }
+  function pause() { if (timer) window.OptiLog?.record('playback_paused', {frame:current + 1}); clearInterval(timer); timer = undefined; retryPending = false; clearTimeout(queryTimer); queryTimer = undefined; queryVisible = false; outstanding = undefined; $('toggle-play').textContent = 'Play'; }
   function advance() {
     const queue = selectiveQueue?.list() || frames.map((_, index) => index + 1);
     const position = queue.indexOf(current + 1);
@@ -125,21 +151,28 @@
       if (queryVisible) return;
       const now = Date.now();
       if (lastSelectiveAt && now - lastSelectiveAt > 60000) {
-        selectiveQueue = window.OptiSnapshot?.createQueue(OptiCodec.parse(frames[0]).id, frames.length); lastSelectiveAt = undefined;
+        selectiveQueue = window.OptiSnapshot?.createQueue(OptiCodec.parse(frames[0]).id, frames.length); lastSelectiveAt = undefined; filterView(null); soundView('Feedback is stale; displaying the full frame queue.');
       }
       const queue = selectiveQueue?.list() || frames.map((_, index) => index + 1);
       const atBoundary = current + 1 === queue[queue.length - 1];
-      if (atBoundary && outstanding && now > outstanding.deadline) { outstanding = undefined; adaptive?.timeout(); }
-      const shouldPoll = atBoundary && (adaptive ? adaptive.atBoundary(now, listening, !!outstanding) : listening && !outstanding && now - lastQueryAt >= 12000);
+      if (outstanding && now > outstanding.deadline) { window.OptiLog?.record('poll_timeout', {round:outstanding.round}); outstanding = undefined; retryPending = true; adaptive?.timeout(); soundView('No valid response received. Playback continues; another request will be sent.'); }
+      const shouldPoll = (atBoundary || retryPending) && (adaptive ? adaptive.atBoundary(now, listening, !!outstanding) : listening && !outstanding && now - lastQueryAt >= 12000);
       if (shouldPoll) {
+        retryPending = false; soundView('Requesting a missing-frame report.');
         const id = OptiCodec.parse(frames[0]).id, round = queryRound;
         queryRound = (queryRound + 1) & 65535; lastQueryAt = now; adaptive?.queried(now);
         const payloadBytes = 18 + (frames.length > 255 ? 1 : 0) + Math.ceil(frames.length / 8);
         const durationMs = (32 + payloadBytes * 8) * 40;
         outstanding = {round, deadline:now + 2500 + durationMs + 1500};
         queryVisible = true; window.OptiLog?.record('poll_displayed', {round}); drawQR($('file-canvas'), OptiCodec.createQuery(id, round, frames.length), 'M');
-        $('send-status').textContent = 'Checking receiver progress…';
-        queryTimer = setTimeout(() => { queryTimer = undefined; if (timer && queryVisible) advance(); }, 2500);
+        $('send-status').textContent = 'Waiting for receiver feedback…';
+        queryTimer = setTimeout(() => {
+          queryTimer = undefined;
+          if (!timer || !queryVisible || !outstanding || outstanding.round !== round) return;
+          window.OptiLog?.record('poll_timeout', {round:outstanding.round}); outstanding = undefined; retryPending = true; adaptive?.timeout();
+          soundView('No valid response received. Playback continues; another request will be sent.');
+          advance();
+        }, 2500 + durationMs + 1500);
         return;
       }
       advance();
@@ -189,7 +222,7 @@
     try {
       const nextFrames = await OptiCodec.createFrames(new Uint8Array(await file.arrayBuffer()), file.name);
       if (frames.length && !confirm('Replace the prepared file? Previously received frames will not match the new transfer.')) { $('send-status').textContent = 'Kept the prepared file.'; return; }
-      closeSplit(); pause(); readySeen = false; frames = nextFrames; current = 0; adaptive = window.OptiAdaptive?.create({total:frames.length}); queryRound = 0; lastQueryAt = 0; lastSelectiveAt = undefined; selectiveQueue = window.OptiSnapshot?.createQueue(OptiCodec.parse(frames[0]).id, frames.length); window.OptiLog?.record('file_prepared', {bytes:file.size, frames:frames.length});
+      closeSplit(); pause(); readySeen = false; frames = nextFrames; current = 0; lastAcceptedMessage = undefined; filterView(null); adaptive = window.OptiAdaptive?.create({total:frames.length}); queryRound = 0; lastQueryAt = 0; lastSelectiveAt = undefined; selectiveQueue = window.OptiSnapshot?.createQueue(OptiCodec.parse(frames[0]).id, frames.length); window.OptiLog?.record('file_prepared', {bytes:file.size, frames:frames.length});
       $('sender-frame-map').hidden = true; $('frame-picker-toggle').setAttribute('aria-expanded', 'false');
       buildSenderMap(); $('clear-sender').hidden = false;
       if (!document.getElementById('send-workspace')?.hidden) play();
@@ -202,7 +235,7 @@
     if (preparing || !frames.length) return;
     if (!confirm('Clear the prepared file from this device?')) return;
     closeSplit(); $('split-frame').hidden = true;
-    pause(); frames = []; adaptive = undefined; selectiveQueue = undefined; lastSelectiveAt = undefined; current = 0; $('send-file').value = ''; $('sender-frame-map').replaceChildren(); $('sender-frame-map').hidden = true; $('frame-picker-toggle').setAttribute('aria-expanded', 'false');
+    pause(); frames = []; lastAcceptedMessage = undefined; filterView(null); adaptive = undefined; selectiveQueue = undefined; lastSelectiveAt = undefined; current = 0; $('send-file').value = ''; $('sender-frame-map').replaceChildren(); $('sender-frame-map').hidden = true; $('frame-picker-toggle').setAttribute('aria-expanded', 'false');
     $('clear-sender').hidden = true; $('file-canvas').hidden = true;
     $('frame-controls').hidden = true; $('frame-options').hidden = true;
     $('send-status').textContent = 'No file selected.';
@@ -262,7 +295,7 @@
         }); actions.append(button);
       }
       const clear = document.createElement('button'); clear.type = 'button'; clear.className = 'secondary'; clear.textContent = 'Clear';
-      clear.addEventListener('click', () => { if (file.state === 'Receiving' && !confirm('Clear this unfinished file?')) return; receiver.clear(file.id); if (announcedId === file.id) { announcedId = undefined; feedback?.reset(); } fragmentCollector.clearFile(file.id); updateFragmentControls(); missingOnly.delete(file.id); if (repairId === file.id) { repairId = undefined; repairIndex = undefined; } render(); });
+      clear.addEventListener('click', () => { if (file.state === 'Receiving' && !confirm('Clear this unfinished file?')) return; receiver.clear(file.id); if (lastReceiverId === file.id) { lastReceiverId = undefined; const bar = $('receiver-progress'), label = $('receiver-progress-label'); if (bar) { bar.max = 1; bar.value = 0; } if (label) label.textContent = 'Waiting for a transfer.'; } if (announcedId === file.id) { announcedId = undefined; feedback?.reset(); } fragmentCollector.clearFile(file.id); updateFragmentControls(); missingOnly.delete(file.id); if (repairId === file.id) { repairId = undefined; repairIndex = undefined; } render(); });
       actions.append(clear); row.append(title, detail);
       const missingSet = new Set(file.missing);
       const legend = document.createElement('p'); legend.className = 'frame-legend';
@@ -319,6 +352,7 @@
   window.OptiTransfer = {stopReceiverAudio, query: text => {
     try {
       const query = OptiCodec.parseQuery(text), key = `${query.id}:${query.round}`;
+      if (key !== lastLoggedQuery) { lastLoggedQuery = key; window.OptiLog?.record('poll_seen', {round:query.round, soundEnabled:speaking, activeMatch:query.id === announcedId, alreadyAnswered:answeredQueries.has(key), speakerBusy:!!receiverAudio?.isBusy()}); }
       if (!speaking || $('camera-area').hidden || query.id !== announcedId || answeredQueries.has(key)) return false;
       const file = receiver.list().find(item => item.id === query.id);
       if (!file || file.state !== 'Receiving' || file.total !== query.total || !file.missing.length || receiverAudio.isBusy()) return false;
@@ -335,9 +369,9 @@
       if (snapshot.sequence !== outstanding.round || !selectiveQueue.accept(bytes, true)) return false;
       outstanding = undefined; lastSelectiveAt = Date.now();
       const strategy = adaptive?.snapshot(snapshot.missing);
-      if (strategy?.repeated && timer && Number($('frame-speed').value) < 1500) {
-        $('frame-speed').value = '1500'; play();
-      }
+      const slow = strategy?.repeated && timer && Number($('frame-speed').value) < 1500;
+      if (queryVisible) { clearTimeout(queryTimer); queryTimer = undefined; advance(); }
+      if (slow) { $('frame-speed').value = '1500'; play(); }
       return true;
     } catch { return false; }
   }, acknowledge: text => {
@@ -392,6 +426,7 @@
       const before = receiver.list().find(file => file.id === id)?.received || 0;
       const file = await receiver.accept(text);
       outcome = file.received > before ? 'unique' : 'duplicate';
+      receiverView(file);
       if (!$('camera-area').hidden && (outcome === 'unique' || !announcedId)) announce(file);
       fragmentCollector.clearFrame(id, parent.i);
       updateFragmentControls();
