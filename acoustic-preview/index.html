@@ -13,6 +13,7 @@
   <script src="experimental-audio/classifier.js" defer></script>
   <script src="acoustic-adapter.js" defer></script>
   <script src="feedback-controller.js" defer></script>
+  <script src="transfer-log.js" defer></script>
   <script src="transfer.js" defer></script>
   <script src="experimental-video/video-reader.js" defer></script>
   <script src="generator.js" defer></script>
@@ -111,6 +112,7 @@
       <p id="qr-status" role="status" aria-live="polite"></p>
       <canvas id="qr-canvas" width="400" height="400" hidden aria-label="Generated QR code containing the test text"></canvas>
     </section></details>
+    <details class="utility"><summary>Transfer diagnostics <span>Local log</span></summary><p>The most recent 600 events are kept in this browser on this device. The log contains frame numbers, timings and sound signals, but no file contents, filenames or microphone recordings.</p><button id="copy-diagnostics" type="button">Copy log</button> <button id="clear-diagnostics" class="secondary" type="button">Clear log</button><p id="diagnostics-status" role="status"></p><pre id="diagnostics-log" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:20rem;overflow:auto"></pre></details>
     <footer><div class="offline-info"><span class="signal-dot"></span><div><p id="offline-status" role="status">Checking offline availability…</p></div></div><p>Camera access requires HTTPS or localhost and your permission. If this browser cannot decode QR codes, try another supported browser.</p><p>Codes are visible to anyone who can see the screen. Use only approved devices and data.</p></footer>
   </main>
 </body>

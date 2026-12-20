@@ -20,6 +20,7 @@
   let listening = false, speaking = false, readySeen = false, announcedId, audioGeneration = 0, feedbackTimer;
   const feedback = window.OptiFeedback?.create();
   const senderAudio = window.OptiAcoustic?.create({onSignal: signal => {
+    window.OptiLog?.record('sound_detected', {signal, listening, prepared: frames.length > 0, ready:readySeen});
     if (!listening || !frames.length || document.getElementById('send-workspace')?.hidden) return;
     if (signal === 'READY') { readySeen = true; $('acoustic-send-status').textContent = 'Receiver detected. Transferring.'; }
     if (signal === 'SEND_MORE' && readySeen && timer && !splitFrames.length) {
@@ -35,7 +36,7 @@
   }, onError: () => { stopSenderAudio(); $('acoustic-send-status').textContent = 'Microphone stopped. Optical transfer remains available.'; }});
   const receiverAudio = window.OptiAcoustic?.create();
   function stopSenderAudio() {
-    listening = false; readySeen = false; senderAudio?.stop();
+    if (listening) window.OptiLog?.record('microphone_stopped'); listening = false; readySeen = false; senderAudio?.stop();
     if ($('acoustic-listen')) { $('acoustic-listen').hidden = false; $('acoustic-listen-stop').hidden = true; $('acoustic-send-status').textContent = 'Sound feedback is off.'; }
   }
   function stopReceiverAudio() {
@@ -46,8 +47,8 @@
     $('acoustic-listen').disabled = true;
     try {
       const active = await senderAudio.listen();
-      if (active) { listening = true; $('acoustic-listen').hidden = true; $('acoustic-listen-stop').hidden = false; $('acoustic-send-status').textContent = 'Listening for receiver feedback.'; }
-    } catch { $('acoustic-send-status').textContent = 'Microphone unavailable or permission denied. Optical transfer remains available.'; }
+      if (active) { window.OptiLog?.record('microphone_enabled'); listening = true; $('acoustic-listen').hidden = true; $('acoustic-listen-stop').hidden = false; $('acoustic-send-status').textContent = 'Listening for receiver feedback.'; }
+    } catch { window.OptiLog?.record('microphone_failed'); $('acoustic-send-status').textContent = 'Microphone unavailable or permission denied. Optical transfer remains available.'; }
     finally { $('acoustic-listen').disabled = false; }
   });
   $('acoustic-listen-stop')?.addEventListener('click', stopSenderAudio);
@@ -79,10 +80,11 @@
   const missingOnly = new Set();
   window.OptiUpdate = window.OptiUpdate || {};
   window.OptiUpdate.hasUnsavedWork = () => preparing || !!window.OptiUpdate.videoProcessing || frames.length > 0 || receiver.list().length > 0 || fragmentCollector.pending() > 0;
-  function pause() { clearInterval(timer); timer = undefined; $('toggle-play').textContent = 'Play'; }
+  function pause() { if (timer) window.OptiLog?.record('playback_paused', {frame:current + 1}); clearInterval(timer); timer = undefined; $('toggle-play').textContent = 'Play'; }
   function play() {
     if (frames.length < 2) return;
     pause(); $('toggle-play').textContent = 'Pause';
+    window.OptiLog?.record('playback_started', {intervalMs:Number($('frame-speed').value), total:frames.length});
     timer = setInterval(() => { current = (current + 1) % frames.length; draw(); }, Number($('frame-speed').value));
   }
   function drawQR(canvas, value, correction) {
@@ -96,6 +98,7 @@
   function draw() {
     if (splitFrames.length) closeSplit();
     const canvas = $('file-canvas');
+    window.OptiLog?.record('frame_displayed', {frame:current + 1,total:frames.length});
     drawQR(canvas, frames[current], $('qr-density').value);
     canvas.hidden = false; $('frame-controls').hidden = false; $('frame-options').hidden = false; $('split-frame').hidden = false;
     $('jump-frame').max = frames.length;
@@ -127,7 +130,7 @@
     try {
       const nextFrames = await OptiCodec.createFrames(new Uint8Array(await file.arrayBuffer()), file.name);
       if (frames.length && !confirm('Replace the prepared file? Previously received frames will not match the new transfer.')) { $('send-status').textContent = 'Kept the prepared file.'; return; }
-      closeSplit(); pause(); readySeen = false; frames = nextFrames; current = 0;
+      closeSplit(); pause(); readySeen = false; frames = nextFrames; current = 0; window.OptiLog?.record('file_prepared', {bytes:file.size, frames:frames.length});
       $('sender-frame-map').hidden = true; $('frame-picker-toggle').setAttribute('aria-expanded', 'false');
       buildSenderMap(); $('clear-sender').hidden = false;
       if (!document.getElementById('send-workspace')?.hidden) play();
