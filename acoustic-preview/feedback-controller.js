@@ -7,11 +7,11 @@
     function observe(file, now, active) {
       if (!active || !file || (file.state !== 'Receiving' && file.state !== 'Verified')) { reset(); return null; }
       if (id !== file.id) { reset(); id = file.id; lastProgress = now; }
-      if (!readySent) { readySent = true; lastReady = now; return 'READY'; }
       if (file.state === 'Verified') {
-        if (completions < 3 && (!lastComplete && now - lastReady >= 3000 || lastComplete && now - lastComplete >= 3000)) { completions++; lastComplete = now; return 'COMPLETE'; }
+        if (completions < 3 && (!completions || now - lastComplete >= 3000)) { completions++; lastComplete = now; return 'COMPLETE'; }
         return null;
       }
+      if (!readySent) { readySent = true; lastReady = now; return 'READY'; }
       if (now - lastProgress >= 12000 && requests < 3 && (!lastRequest || now - lastRequest >= 12000)) {
         requests++; lastRequest = now; return 'SEND_MORE';
       }

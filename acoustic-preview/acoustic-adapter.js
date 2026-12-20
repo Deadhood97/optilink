@@ -1,10 +1,14 @@
 (function (root) {
   'use strict';
   function create(options = {}) {
-    let context, stream, source, analyser, timer, generation = 0, candidate, count = 0, last = 0, playingUntil = 0, processor, silentGain, playingSource;
+    let context, stream, source, analyser, timer, generation = 0, candidate, count = 0, last = 0, playingUntil = 0, processor, silentGain, playingSource, playingGain;
+    function stopTransmission() {
+      if (playingSource) { const node = playingSource; playingSource = undefined; node.onended = null; try { node.stop(); } catch {} node.disconnect(); }
+      playingGain?.disconnect(); playingGain = undefined; playingUntil = 0;
+    }
     function stop() {
       generation++; clearInterval(timer); timer = undefined;
-      if (playingSource) { try { playingSource.stop(); } catch {} playingSource.disconnect(); playingSource = undefined; }
+      stopTransmission();
       if (processor) { processor.onaudioprocess = null; processor.disconnect(); processor = undefined; }
       silentGain?.disconnect(); silentGain = undefined; playingUntil = 0;
       source?.disconnect(); source = undefined; analyser = undefined;
@@ -52,7 +56,9 @@
       oscillator.frequency.value = root.AudioSignals.signals[name];
       gain.gain.setValueAtTime(0, now); gain.gain.linearRampToValueAtTime(0.18, now + 0.03);
       gain.gain.setValueAtTime(0.18, now + 0.67); gain.gain.linearRampToValueAtTime(0, now + 0.7);
-      oscillator.connect(gain); gain.connect(ctx.destination); oscillator.start(now); oscillator.stop(now + 0.71);
+      oscillator.connect(gain); gain.connect(ctx.destination); playingSource = oscillator; playingGain = gain;
+      oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); if (playingSource === oscillator) { playingSource = undefined; playingGain = undefined; } };
+      oscillator.start(now); oscillator.stop(now + 0.71);
       return true;
     }
     function isBusy() { return Date.now() < playingUntil; }
@@ -65,7 +71,7 @@
       node.onended = () => { node.disconnect(); if (playingSource === node) playingSource = undefined; };
       node.start(); return true;
     }
-    return {listen, enableSpeaker, send, sendBytes, isBusy, stop};
+    return {listen, enableSpeaker, send, sendBytes, isBusy, stopTransmission, stop};
   }
   const api = {create}; if (typeof module !== 'undefined' && module.exports) module.exports = api; root.OptiAcoustic = api;
 })(globalThis);

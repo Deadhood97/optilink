@@ -18,7 +18,7 @@
   }
   // Basic tones carry no session ID. Accept them only while a prepared transfer is active.
   let listening = false, speaking = false, readySeen = false, announcedId, audioGeneration = 0, feedbackTimer;
-  let snapshotSequence = 0, snapshotDirty = false, lastSnapshot = 0, initialReady = false;
+  let snapshotSequence = 0, snapshotDirty = false, lastSnapshot = 0, initialReady = false, completionNotBefore = 0, completionWake;
   const feedback = window.OptiFeedback?.create();
   const senderAudio = window.OptiAcoustic?.create({onSignal: signal => {
     window.OptiLog?.record('sound_detected', {signal, listening, prepared: frames.length > 0, ready:readySeen});
@@ -45,7 +45,7 @@
     } else if (window.OptiTransfer?.acceptSnapshot(bytes)) {
       window.OptiLog?.record('snapshot_accepted', {remaining:selectiveQueue.list().length});
       $('acoustic-send-status').textContent = 'Recovering missing data.';
-    }
+    } else window.OptiLog?.record('structured_feedback_rejected', {bytes:bytes.length});
   }, onError: () => { stopSenderAudio(); $('acoustic-send-status').textContent = 'Microphone stopped. Optical transfer remains available.'; }});
   const receiverAudio = window.OptiAcoustic?.create();
   function stopSenderAudio() {
@@ -53,7 +53,7 @@
     if ($('acoustic-listen')) { $('acoustic-listen').hidden = false; $('acoustic-listen-stop').hidden = true; $('acoustic-send-status').textContent = 'Sound feedback is off.'; }
   }
   function stopReceiverAudio() {
-    speaking = false; announcedId = undefined; snapshotSequence = 0; snapshotDirty = false; lastSnapshot = 0; initialReady = false; audioGeneration++; clearInterval(feedbackTimer); feedbackTimer = undefined; feedback?.reset(); receiverAudio?.stop();
+    clearTimeout(completionWake); completionWake = undefined; completionNotBefore = 0; speaking = false; announcedId = undefined; snapshotSequence = 0; snapshotDirty = false; lastSnapshot = 0; initialReady = false; audioGeneration++; clearInterval(feedbackTimer); feedbackTimer = undefined; feedback?.reset(); receiverAudio?.stop();
     if ($('acoustic-speak')) { $('acoustic-speak').hidden = false; $('acoustic-speak-stop').hidden = true; $('acoustic-receive-status').textContent = 'Sound feedback is off.'; }
   }
   $('acoustic-listen')?.addEventListener('click', async () => {
@@ -79,10 +79,11 @@
     const file = receiver.list().find(item => item.id === announcedId);
     const active = !$('camera-area').hidden;
     const now = Date.now();
+    if (file?.state === 'Verified' && now < completionNotBefore) return;
     const signal = feedback?.observe(file, now, active);
     if (!file || !active) return;
     if (signal === 'COMPLETE') {
-      receiverAudio.sendBytes(window.OptiSnapshot.encodeComplete(file.id, file.total));
+      if (receiverAudio.sendBytes(window.OptiSnapshot.encodeComplete(file.id, file.total))) window.OptiLog?.record('completion_sent');
       $('acoustic-receive-status').textContent = 'Verified. Sending completion feedback.';
     } else if (signal === 'READY' && !initialReady) {
       receiverAudio.send('READY'); initialReady = true;
@@ -91,7 +92,7 @@
       ((snapshotDirty && now - lastSnapshot >= 5000) || (lastSnapshot && now - lastSnapshot >= 20000))) {
       const message = window.OptiSnapshot.encode({id:file.id, total:file.total, sequence:snapshotSequence, missing:file.missing});
       if (receiverAudio.sendBytes(message)) {
-        snapshotSequence = (snapshotSequence + 1) & 65535; snapshotDirty = false; lastSnapshot = now;
+        window.OptiLog?.record('snapshot_sent', {remaining:file.missing.length, sequence:snapshotSequence}); snapshotSequence = (snapshotSequence + 1) & 65535; snapshotDirty = false; lastSnapshot = now;
         $('acoustic-receive-status').textContent = 'Sending missing-frame feedback.';
       }
     } else if (signal === 'READY' || signal === 'SEND_MORE') {
@@ -105,7 +106,11 @@
     }
     if (announcedId !== file.id) return;
     snapshotDirty = true; feedback?.progress(file, Date.now());
-    sendFeedback();
+    if (file.state === 'Verified') {
+      // Leave a silent gap so the sender can discard any interrupted audio frame.
+      window.OptiLog?.record('file_verified'); receiverAudio.stopTransmission(); completionNotBefore = Date.now() + 400;
+      clearTimeout(completionWake); completionWake = setTimeout(sendFeedback, 450);
+    } else sendFeedback();
   }
   const missingOnly = new Set();
   window.OptiUpdate = window.OptiUpdate || {};
