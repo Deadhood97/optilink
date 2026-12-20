@@ -3,7 +3,7 @@
   'use strict';
   const ZERO = 1200, ONE = 2200, SYMBOL_SECONDS = 0.04;
   const PREAMBLE = [1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,1];
-  const MAX_BYTES = 36;
+  const MAX_BYTES = 54;
   function bitsFor(bytes) {
     const bits = PREAMBLE.slice();
     for (const byte of [bytes.length, ...bytes]) for (let bit = 7; bit >= 0; bit--) bits.push((byte >> bit) & 1);

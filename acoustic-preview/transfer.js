@@ -45,7 +45,7 @@
         $('acoustic-send-status').textContent = 'Completion signal received. Confirm verification on the receiver.';
       }
     } else if (window.OptiTransfer?.acceptPolledSnapshot(bytes)) {
-      window.OptiLog?.record('snapshot_accepted', {remaining:selectiveQueue.list().length});
+      window.OptiLog?.record('snapshot_accepted', {remaining:selectiveQueue.list().length, frames:selectiveQueue.list()});
       $('acoustic-send-status').textContent = 'Recovering missing data.';
     } else window.OptiLog?.record('structured_feedback_rejected', {bytes:bytes.length});
   }, onError: () => { stopSenderAudio(); $('acoustic-send-status').textContent = 'Microphone stopped. Optical transfer remains available.'; }});
@@ -134,7 +134,7 @@
       if (shouldPoll) {
         const id = OptiCodec.parse(frames[0]).id, round = queryRound;
         queryRound = (queryRound + 1) & 65535; lastQueryAt = now; adaptive?.queried(now);
-        const payloadBytes = 18 + Math.ceil(frames.length / 8);
+        const payloadBytes = 18 + (frames.length > 255 ? 1 : 0) + Math.ceil(frames.length / 8);
         const durationMs = (32 + payloadBytes * 8) * 40;
         outstanding = {round, deadline:now + 2500 + durationMs + 1500};
         queryVisible = true; window.OptiLog?.record('poll_displayed', {round}); drawQR($('file-canvas'), OptiCodec.createQuery(id, round, frames.length), 'M');
@@ -184,7 +184,7 @@
     if (preparing) return;
     const file = $('send-file').files?.[0];
     if (!file) { $('send-status').textContent = 'Choose a file first.'; return; }
-    if (file.size > OptiCodec.MAX_BYTES) { $('send-status').textContent = 'Choose a file no larger than 64 KiB.'; return; }
+    if (file.size > OptiCodec.MAX_BYTES) { $('send-status').textContent = 'Choose a file no larger than 128 KiB.'; return; }
     preparing = true; $('prepare-file').disabled = true; $('send-status').textContent = 'Preparing file locally…';
     try {
       const nextFrames = await OptiCodec.createFrames(new Uint8Array(await file.arrayBuffer()), file.name);

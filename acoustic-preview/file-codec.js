@@ -1,6 +1,6 @@
 (function (root) {
   'use strict';
-  const CHUNK = 480, MAX_BYTES = 65536, MAX_FILES = 5, PREFIX = 'OL2:';
+  const CHUNK = 480, MAX_BYTES = 131072, MAX_FILES = 5, PREFIX = 'OL2:';
   const bytesToBase64 = bytes => btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(''));
   function base64ToBytes(value) {
     if (typeof value !== 'string' || value.length > 640 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) throw Error('Invalid frame data.');
@@ -17,7 +17,7 @@
     return !safe || /^\.+$/.test(safe) ? 'download' : safe;
   }
   async function createFrames(bytes, name) {
-    if (!(bytes instanceof Uint8Array) || bytes.length > MAX_BYTES) throw Error('Choose a file no larger than 64 KiB.');
+    if (!(bytes instanceof Uint8Array) || bytes.length > MAX_BYTES) throw Error('Choose a file no larger than 128 KiB.');
     const digest = await hash(bytes), id = Array.from(root.crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
     const total = Math.max(1, Math.ceil(bytes.length / CHUNK)), filename = safeName(name);
     return Array.from({length: total}, (_, index) => PREFIX + JSON.stringify({v:2,id,n:filename,s:bytes.length,t:total,i:index,h:digest,d:bytesToBase64(bytes.slice(index * CHUNK, (index + 1) * CHUNK))}).replace(/[\u007f-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')));
