@@ -1,0 +1,293 @@
+(() => {
+  const $ = id => document.getElementById(id);
+  const receiver = OptiCodec.createReceiver();
+  const fragmentCollector = window.OptiFragments.createCollector();
+  let frames = [], current = 0, preparing = false, timer, repairId, repairIndex;
+  let splitFrames = [], splitIndex = 0, splitTimer;
+  function stopSplit() { clearInterval(splitTimer); splitTimer = undefined; }
+  function closeSplit() { stopSplit(); splitFrames = []; $('split-area').hidden = true; if (frames.length) $('file-canvas').hidden = false; }
+  function drawSplit() {
+    drawQR($('split-canvas'), splitFrames[splitIndex], 'M');
+    $('split-status').textContent = `Smaller code ${splitIndex + 1} of ${splitFrames.length} for frame ${current + 1}. Scan every piece on the receiver.`;
+    $('split-play').textContent = splitTimer ? 'Pause pieces' : 'Play pieces';
+  }
+  function playSplit() {
+    stopSplit();
+    if (splitFrames.length > 1) splitTimer = setInterval(() => { splitIndex = (splitIndex + 1) % splitFrames.length; drawSplit(); }, Number($('frame-speed').value));
+    drawSplit();
+  }
+  // Basic tones carry no session ID. Accept them only while a prepared transfer is active.
+  let listening = false, speaking = false, readySeen = false, announcedId, audioGeneration = 0, completionTimer;
+  const senderAudio = window.OptiAcoustic?.create({onSignal: signal => {
+    if (!listening || !frames.length || document.getElementById('send-workspace')?.hidden) return;
+    if (signal === 'READY') { readySeen = true; $('acoustic-send-status').textContent = 'Receiver detected. Transferring.'; }
+    if (signal === 'COMPLETE' && readySeen) {
+      pause(); stopSplit(); draw(); readySeen = false;
+      $('acoustic-send-status').textContent = 'Completion signal received. Check the receiver for verification.';
+    }
+  }, onError: () => { stopSenderAudio(); $('acoustic-send-status').textContent = 'Microphone stopped. Optical transfer remains available.'; }});
+  const receiverAudio = window.OptiAcoustic?.create();
+  function stopSenderAudio() {
+    listening = false; readySeen = false; senderAudio?.stop();
+    if ($('acoustic-listen')) { $('acoustic-listen').hidden = false; $('acoustic-listen-stop').hidden = true; $('acoustic-send-status').textContent = 'Sound feedback is off.'; }
+  }
+  function stopReceiverAudio() {
+    speaking = false; announcedId = undefined; audioGeneration++; clearTimeout(completionTimer); receiverAudio?.stop();
+    if ($('acoustic-speak')) { $('acoustic-speak').hidden = false; $('acoustic-speak-stop').hidden = true; $('acoustic-receive-status').textContent = 'Sound feedback is off.'; }
+  }
+  $('acoustic-listen')?.addEventListener('click', async () => {
+    $('acoustic-listen').disabled = true;
+    try {
+      const active = await senderAudio.listen();
+      if (active) { listening = true; $('acoustic-listen').hidden = true; $('acoustic-listen-stop').hidden = false; $('acoustic-send-status').textContent = 'Listening for receiver feedback.'; }
+    } catch { $('acoustic-send-status').textContent = 'Microphone unavailable or permission denied. Optical transfer remains available.'; }
+    finally { $('acoustic-listen').disabled = false; }
+  });
+  $('acoustic-listen-stop')?.addEventListener('click', stopSenderAudio);
+  $('acoustic-speak')?.addEventListener('click', async () => {
+    const generation = audioGeneration;
+    try {
+      await receiverAudio.enableSpeaker();
+      if (generation !== audioGeneration) return;
+      speaking = true; $('acoustic-speak').hidden = true; $('acoustic-speak-stop').hidden = false; $('acoustic-receive-status').textContent = 'Sound feedback enabled.';
+    } catch { $('acoustic-receive-status').textContent = 'Sound playback unavailable. Optical transfer remains available.'; }
+  });
+  $('acoustic-speak-stop')?.addEventListener('click', stopReceiverAudio);
+  function announce(file) {
+    if (!speaking) return;
+    if (!announcedId) { announcedId = file.id; receiverAudio.send('READY'); }
+    if (announcedId === file.id && file.state === 'Verified') {
+      const generation = audioGeneration;
+      clearTimeout(completionTimer);
+      completionTimer = setTimeout(() => { if (speaking && generation === audioGeneration) receiverAudio.send('COMPLETE'); }, 1800);
+    }
+  }
+  const missingOnly = new Set();
+  window.OptiUpdate = window.OptiUpdate || {};
+  window.OptiUpdate.hasUnsavedWork = () => preparing || !!window.OptiUpdate.videoProcessing || frames.length > 0 || receiver.list().length > 0 || fragmentCollector.pending() > 0;
+  function pause() { clearInterval(timer); timer = undefined; $('toggle-play').textContent = 'Play'; }
+  function play() {
+    if (frames.length < 2) return;
+    pause(); $('toggle-play').textContent = 'Pause';
+    timer = setInterval(() => { current = (current + 1) % frames.length; draw(); }, Number($('frame-speed').value));
+  }
+  function drawQR(canvas, value, correction) {
+    const qr = qrcode(0, correction);
+    qr.addData(value, 'Byte'); qr.make();
+    const count = qr.getModuleCount(), scale = Math.max(1, Math.floor(500 / (count + 8)));
+    canvas.width = canvas.height = (count + 8) * scale;
+    const ctx = canvas.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.fillStyle = '#000';
+    for (let y = 0; y < count; y++) for (let x = 0; x < count; x++) if (qr.isDark(y, x)) ctx.fillRect((x + 4) * scale, (y + 4) * scale, scale, scale);
+  }
+  function draw() {
+    if (splitFrames.length) closeSplit();
+    const canvas = $('file-canvas');
+    drawQR(canvas, frames[current], $('qr-density').value);
+    canvas.hidden = false; $('frame-controls').hidden = false; $('frame-options').hidden = false; $('split-frame').hidden = false;
+    $('jump-frame').max = frames.length;
+    $('previous-frame').disabled = current === 0; $('next-frame').disabled = current === frames.length - 1;
+    $('toggle-play').disabled = frames.length < 2;
+    $('send-status').textContent = `QR code ${current + 1} of ${frames.length}. ${timer ? 'Playing in a loop.' : 'Paused.'}`;
+    for (const button of $('sender-frame-map').children) button.setAttribute('aria-pressed', String(Number(button.dataset.frame) === current + 1));
+  }
+  function buildSenderMap() {
+    const map = $('sender-frame-map'); map.replaceChildren();
+    frames.forEach((_, index) => {
+      const button = document.createElement('button'); button.type = 'button'; button.className = 'frame-button sender-frame';
+      button.textContent = String(index + 1); button.dataset.frame = String(index + 1);
+      button.setAttribute('aria-label', `Show sender frame ${index + 1}`);
+      button.addEventListener('click', () => {
+        pause(); current = index; $('jump-frame').value = String(index + 1);
+        map.hidden = true; $('frame-picker-toggle').setAttribute('aria-expanded', 'false');
+        draw();
+      });
+      map.append(button);
+    });
+  }
+  $('prepare-file').addEventListener('click', async () => {
+    if (preparing) return;
+    const file = $('send-file').files?.[0];
+    if (!file) { $('send-status').textContent = 'Choose a file first.'; return; }
+    if (file.size > OptiCodec.MAX_BYTES) { $('send-status').textContent = 'Choose a file no larger than 64 KiB.'; return; }
+    preparing = true; $('prepare-file').disabled = true; $('send-status').textContent = 'Preparing file locally…';
+    try {
+      const nextFrames = await OptiCodec.createFrames(new Uint8Array(await file.arrayBuffer()), file.name);
+      if (frames.length && !confirm('Replace the prepared file? Previously received frames will not match the new transfer.')) { $('send-status').textContent = 'Kept the prepared file.'; return; }
+      closeSplit(); pause(); readySeen = false; frames = nextFrames; current = 0;
+      $('sender-frame-map').hidden = true; $('frame-picker-toggle').setAttribute('aria-expanded', 'false');
+      buildSenderMap(); $('clear-sender').hidden = false;
+      if (!document.getElementById('send-workspace')?.hidden) play();
+      draw();
+    }
+    catch (error) { $('send-status').textContent = error.message || 'Could not prepare this file.'; }
+    finally { preparing = false; $('prepare-file').disabled = false; }
+  });
+  $('clear-sender').addEventListener('click', () => {
+    if (preparing || !frames.length) return;
+    if (!confirm('Clear the prepared file from this device?')) return;
+    closeSplit(); $('split-frame').hidden = true;
+    pause(); frames = []; current = 0; $('send-file').value = ''; $('sender-frame-map').replaceChildren(); $('sender-frame-map').hidden = true; $('frame-picker-toggle').setAttribute('aria-expanded', 'false');
+    $('clear-sender').hidden = true; $('file-canvas').hidden = true;
+    $('frame-controls').hidden = true; $('frame-options').hidden = true;
+    $('send-status').textContent = 'No file selected.';
+  });
+  $('previous-frame').addEventListener('click', () => { pause(); if (current > 0) { current--; draw(); } });
+  $('next-frame').addEventListener('click', () => { pause(); if (current < frames.length - 1) { current++; draw(); } });
+  $('toggle-play').addEventListener('click', () => { if (timer) pause(); else play(); draw(); });
+  $('frame-picker-toggle').addEventListener('click', () => {
+    const map = $('sender-frame-map');
+    map.hidden = !map.hidden;
+    $('frame-picker-toggle').setAttribute('aria-expanded', String(!map.hidden));
+  });
+  $('sender-frame-map').addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    $('sender-frame-map').hidden = true; $('frame-picker-toggle').setAttribute('aria-expanded', 'false');
+    $('frame-picker-toggle').focus();
+  });
+  $('frame-speed').addEventListener('change', () => { if (timer) play(); if (splitTimer) playSplit(); });
+  $('qr-density').addEventListener('change', () => { if (frames.length) draw(); });
+  $('go-frame').addEventListener('click', () => {
+    const number = Number($('jump-frame').value);
+    if (!Number.isInteger(number) || number < 1 || number > frames.length) { $('send-status').textContent = `Enter a code number between 1 and ${frames.length}.`; return; }
+    pause(); current = number - 1; $('sender-frame-map').hidden = true; $('frame-picker-toggle').setAttribute('aria-expanded', 'false'); draw();
+  });
+  $('split-frame').addEventListener('click', () => {
+    try {
+      pause(); splitFrames = window.OptiFragments.split(frames[current]); splitIndex = 0;
+      $('file-canvas').hidden = true; $('split-area').hidden = false; playSplit();
+    } catch (error) { $('send-status').textContent = error.message || 'Could not split this frame.'; }
+  });
+  $('split-prev').addEventListener('click', () => { stopSplit(); splitIndex = (splitIndex + splitFrames.length - 1) % splitFrames.length; drawSplit(); });
+  $('split-next').addEventListener('click', () => { stopSplit(); splitIndex = (splitIndex + 1) % splitFrames.length; drawSplit(); });
+  $('split-play').addEventListener('click', () => { if (splitTimer) { stopSplit(); drawSplit(); } else playSplit(); });
+  $('split-close').addEventListener('click', closeSplit);
+  window.OptiSenderActivity = {pause: () => { stopSenderAudio(); pause(); stopSplit(); if (splitFrames.length) drawSplit(); }};
+  window.addEventListener('pagehide', () => { stopSenderAudio(); stopReceiverAudio(); pause(); stopSplit(); });
+  function updateFragmentControls() {
+    $('clear-fragments').hidden = fragmentCollector.pending() === 0;
+  }
+  $('clear-fragments').addEventListener('click', () => {
+    if (!fragmentCollector.pending() || !confirm('Clear incomplete repair pieces? Other received frames will be kept.')) return;
+    fragmentCollector.clear(); updateFragmentControls();
+    $('fragment-status').textContent = 'Incomplete repair pieces cleared.';
+  });
+  function render() {
+    const list = $('file-list'); list.replaceChildren(); const files = receiver.list(); $('empty-workspace').hidden = files.length > 0;
+    for (const file of files) {
+      const row = document.createElement('div'); row.className = 'file-item';
+      const title = document.createElement('strong'); title.textContent = file.name;
+      const detail = document.createElement('p'); detail.textContent = `${file.size} bytes · ${file.received}/${file.total} codes · ${file.state}`;
+      const actions = document.createElement('div'); actions.className = 'actions';
+      if (file.state === 'Verified') {
+        const button = document.createElement('button'); button.type = 'button'; button.textContent = 'Download';
+        button.addEventListener('click', () => {
+          const url = URL.createObjectURL(new Blob([receiver.download(file.id)], {type:'application/octet-stream'}));
+          const link = document.createElement('a'); link.href = url; link.download = file.name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }); actions.append(button);
+      }
+      const clear = document.createElement('button'); clear.type = 'button'; clear.className = 'secondary'; clear.textContent = 'Clear';
+      clear.addEventListener('click', () => { if (file.state === 'Receiving' && !confirm('Clear this unfinished file?')) return; receiver.clear(file.id); fragmentCollector.clearFile(file.id); updateFragmentControls(); missingOnly.delete(file.id); if (repairId === file.id) { repairId = undefined; repairIndex = undefined; } render(); });
+      actions.append(clear); row.append(title, detail);
+      const missingSet = new Set(file.missing);
+      const legend = document.createElement('p'); legend.className = 'frame-legend';
+      legend.textContent = file.state === 'Failed' ? 'Frames received; verification failed.' : '✓ Received · numbered buttons are missing';
+      row.append(legend);
+      const filter = document.createElement('button'); filter.type = 'button'; filter.className = 'secondary frame-filter';
+      filter.textContent = missingOnly.has(file.id) ? 'Show all frames' : 'Show missing only';
+      filter.addEventListener('click', () => { if (missingOnly.has(file.id)) missingOnly.delete(file.id); else missingOnly.add(file.id); render(); });
+      row.append(filter);
+      const map = document.createElement('div'); map.className = 'frame-map'; map.setAttribute('aria-label', `Frames for ${file.name}`);
+      for (let number = 1; number <= file.total; number++) {
+        const missing = missingSet.has(number);
+        if (!missing && missingOnly.has(file.id)) continue;
+        const cell = document.createElement(missing ? 'button' : 'span');
+        cell.className = missing ? 'frame-button frame-missing' : 'frame-button frame-received';
+        cell.textContent = missing ? String(number) : `✓ ${number}`;
+        cell.setAttribute('aria-label', `Frame ${number}: ${missing ? 'missing; select to request' : 'received'}`);
+        if (missing) {
+          cell.type = 'button';
+          cell.addEventListener('click', () => {
+            repairId = file.id; repairIndex = number;
+            if (!$('camera-area').hidden) $('stop').click();
+            render();
+          });
+        }
+        map.append(cell);
+      }
+      row.append(map);
+      if (file.state === 'Receiving' && file.missing.length) {
+        const missing = document.createElement('p');
+        missing.textContent = `Missing code numbers: ${file.missing.join(', ')}`;
+        row.append(missing);
+        const repair = document.createElement('button'); repair.type = 'button'; repair.className = 'secondary'; repair.textContent = 'Show repair QR';
+        repair.addEventListener('click', () => {
+          repairId = file.id; repairIndex = file.missing[0];
+          if (!$('camera-area').hidden) $('stop').click();
+          render();
+        });
+        actions.prepend(repair);
+        if (repairId === file.id) {
+          const requested = missingSet.has(repairIndex) ? repairIndex : file.missing[0];
+          const instructions = document.createElement('p');
+          instructions.textContent = `On the sender, select Use camera and scan this repair QR. It will show missing code ${requested}. Then restart this camera and scan that code. You can also select frame ${requested} directly on the sender.`;
+          const repairCanvas = document.createElement('canvas');
+          repairCanvas.className = 'repair-canvas';
+          repairCanvas.setAttribute('aria-label', `Repair QR for missing code ${requested}`);
+          drawQR(repairCanvas, OptiCodec.createRepair(file.id, requested), 'M');
+          row.append(instructions, repairCanvas);
+        }
+      }
+      row.append(actions); list.append(row);
+    }
+  }
+  window.OptiTransfer = {stopReceiverAudio, receiveFragment: async text => {
+    try {
+      const fragment = window.OptiFragments.parse(text);
+      const file = receiver.list().find(item => item.id === fragment.id);
+      if (file && !file.missing.includes(fragment.f + 1)) return {outcome:'duplicate'};
+      const result = fragmentCollector.accept(text);
+      updateFragmentControls();
+      if (result.frame) {
+        const accepted = await window.OptiTransfer.receive(result.frame);
+        $('fragment-status').textContent = accepted.outcome === 'rejected'
+          ? `Repair pieces for frame ${result.index + 1} could not be accepted. See the message above.`
+          : `Repair pieces assembled for frame ${result.index + 1}.`;
+        return accepted;
+      }
+      $('fragment-status').textContent = `Frame ${result.index + 1}: received ${result.received} of ${result.total} smaller codes.`;
+      return {outcome: result.duplicate ? 'duplicate' : 'unique'};
+    } catch (error) {
+      updateFragmentControls();
+      $('fragment-status').textContent = error.message || 'Could not read this repair code.';
+      return {outcome:'rejected'};
+    }
+  }, repair: text => {
+    try {
+      const request = OptiCodec.parseRepair(text);
+      if (!frames.length || OptiCodec.parse(frames[0]).id !== request.id || request.index > frames.length) {
+        $('status').textContent = 'This repair request does not match the file currently prepared here.';
+        return;
+      }
+      pause(); current = request.index - 1; draw();
+      window.OptiUI?.selectMode('send');
+      if (!$('camera-area').hidden) $('stop').click();
+      $('status').textContent = `Showing requested code ${request.index}. Point the receiver at the code above.`;
+    } catch { $('status').textContent = 'Invalid repair request.'; }
+  }, receive: async text => {
+    let outcome = 'rejected';
+    try {
+      const parent = OptiCodec.parse(text), id = parent.id;
+      const before = receiver.list().find(file => file.id === id)?.received || 0;
+      const file = await receiver.accept(text);
+      outcome = file.received > before ? 'unique' : 'duplicate';
+      if (outcome === 'unique') announce(file);
+      fragmentCollector.clearFrame(id, parent.i);
+      updateFragmentControls();
+      if (outcome === 'duplicate') return {outcome};
+      $('status').textContent = file.state === 'Verified' ? 'File verified. You can download it below.' : `Captured ${file.received} of ${file.total} codes for ${file.name}.`;
+    }
+    catch (error) { $('status').textContent = error.message || 'Could not accept this code.'; }
+    render();
+    return {outcome};
+  }};
+})();
