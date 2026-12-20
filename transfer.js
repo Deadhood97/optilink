@@ -5,7 +5,7 @@
   let frames = [], current = 0, preparing = false, timer, repairId, repairIndex;
   let splitFrames = [], splitIndex = 0, splitTimer;
   function stopSplit() { clearInterval(splitTimer); splitTimer = undefined; }
-  function closeSplit() { stopSplit(); splitFrames = []; $('split-area').hidden = true; if (frames.length) { $('file-canvas').hidden = false; $('qr-grid').hidden = false; } }
+  function closeSplit() { stopSplit(); splitFrames = []; $('split-area').hidden = true; if (frames.length) $('file-canvas').hidden = false; }
   function drawSplit() {
     drawQR($('split-canvas'), splitFrames[splitIndex], 'M');
     $('split-status').textContent = `Smaller code ${splitIndex + 1} of ${splitFrames.length} for frame ${current + 1}. Scan every piece on the receiver.`;
@@ -20,14 +20,10 @@
   window.OptiUpdate = window.OptiUpdate || {};
   window.OptiUpdate.hasUnsavedWork = () => preparing || !!window.OptiUpdate.videoProcessing || frames.length > 0 || receiver.list().length > 0 || fragmentCollector.pending() > 0;
   function pause() { clearInterval(timer); timer = undefined; $('toggle-play').textContent = 'Play'; }
-  function displayedCount() {
-    const value = Number($('qr-count').value);
-    return Math.min(Number.isInteger(value) && value >= 1 && value <= 9 ? value : 1, frames.length);
-  }
   function play() {
     if (frames.length < 2) return;
     pause(); $('toggle-play').textContent = 'Pause';
-    timer = setInterval(() => { current = (current + displayedCount()) % frames.length; draw(); }, Number($('frame-speed').value));
+    timer = setInterval(() => { current = (current + 1) % frames.length; draw(); }, Number($('frame-speed').value));
   }
   function drawQR(canvas, value, correction) {
     const qr = qrcode(0, correction);
@@ -41,21 +37,11 @@
     if (splitFrames.length) closeSplit();
     const canvas = $('file-canvas');
     drawQR(canvas, frames[current], $('qr-density').value);
-    const count = displayedCount(), extra = $('extra-qr');
-    extra.replaceChildren();
-    for (let offset = 1; offset < count; offset++) {
-      const index = (current + offset) % frames.length, item = document.createElement('canvas');
-      item.setAttribute('aria-label', `File transfer QR code ${index + 1}`);
-      drawQR(item, frames[index], $('qr-density').value); extra.append(item);
-    }
-    $('qr-grid').style.setProperty('--qr-columns', Math.ceil(Math.sqrt(count)));
-    $('qr-grid').hidden = false;
     canvas.hidden = false; $('frame-controls').hidden = false; $('frame-options').hidden = false; $('split-frame').hidden = false;
     $('jump-frame').max = frames.length;
     $('previous-frame').disabled = current === 0; $('next-frame').disabled = current === frames.length - 1;
     $('toggle-play').disabled = frames.length < 2;
-    const shown = Array.from({length:count}, (_, offset) => (current + offset) % frames.length + 1);
-    $('send-status').textContent = `Showing frame${count === 1 ? '' : 's'} ${shown.join(', ')} of ${frames.length}. ${timer ? 'Playing in a loop.' : 'Paused.'}`;
+    $('send-status').textContent = `QR code ${current + 1} of ${frames.length}. ${timer ? 'Playing in a loop.' : 'Paused.'}`;
     for (const button of $('sender-frame-map').children) button.setAttribute('aria-pressed', String(Number(button.dataset.frame) === current + 1));
   }
   function buildSenderMap() {
@@ -75,7 +61,7 @@
   $('prepare-file').addEventListener('click', async () => {
     if (preparing) return;
     closeSplit(); $('split-frame').hidden = true;
-    pause(); frames = []; $('qr-grid').hidden = true; $('extra-qr').replaceChildren(); $('sender-frame-map').hidden = true; $('frame-picker-toggle').setAttribute('aria-expanded', 'false'); $('clear-sender').hidden = true; $('file-canvas').hidden = true; $('frame-controls').hidden = true; $('frame-options').hidden = true;
+    pause(); frames = []; $('sender-frame-map').hidden = true; $('frame-picker-toggle').setAttribute('aria-expanded', 'false'); $('clear-sender').hidden = true; $('file-canvas').hidden = true; $('frame-controls').hidden = true; $('frame-options').hidden = true;
     const file = $('send-file').files?.[0];
     if (!file) { $('send-status').textContent = 'Choose a file first.'; return; }
     if (file.size > OptiCodec.MAX_BYTES) { $('send-status').textContent = 'Choose a file no larger than 64 KiB.'; return; }
@@ -89,7 +75,7 @@
     if (!confirm('Clear the prepared file from this device?')) return;
     closeSplit(); $('split-frame').hidden = true;
     pause(); frames = []; current = 0; $('send-file').value = ''; $('sender-frame-map').replaceChildren(); $('sender-frame-map').hidden = true; $('frame-picker-toggle').setAttribute('aria-expanded', 'false');
-    $('clear-sender').hidden = true; $('file-canvas').hidden = true; $('qr-grid').hidden = true; $('extra-qr').replaceChildren();
+    $('clear-sender').hidden = true; $('file-canvas').hidden = true;
     $('frame-controls').hidden = true; $('frame-options').hidden = true;
     $('send-status').textContent = 'No file selected.';
   });
@@ -108,7 +94,6 @@
   });
   $('frame-speed').addEventListener('change', () => { if (timer) play(); if (splitTimer) playSplit(); });
   $('qr-density').addEventListener('change', () => { if (frames.length) draw(); });
-  $('qr-count').addEventListener('change', () => { if (frames.length) draw(); });
   $('go-frame').addEventListener('click', () => {
     const number = Number($('jump-frame').value);
     if (!Number.isInteger(number) || number < 1 || number > frames.length) { $('send-status').textContent = `Enter a code number between 1 and ${frames.length}.`; return; }
@@ -117,7 +102,7 @@
   $('split-frame').addEventListener('click', () => {
     try {
       pause(); splitFrames = window.OptiFragments.split(frames[current]); splitIndex = 0;
-      $('qr-grid').hidden = true; $('file-canvas').hidden = true; $('split-area').hidden = false; playSplit();
+      $('file-canvas').hidden = true; $('split-area').hidden = false; playSplit();
     } catch (error) { $('send-status').textContent = error.message || 'Could not split this frame.'; }
   });
   $('split-prev').addEventListener('click', () => { stopSplit(); splitIndex = (splitIndex + splitFrames.length - 1) % splitFrames.length; drawSplit(); });

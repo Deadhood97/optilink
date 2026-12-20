@@ -54,60 +54,44 @@ async function decode(source, automatic = false) {
       try { codes = await detector.detect(source); } catch { /* Try the bundled decoder. */ }
     }
     if (captureGeneration !== generation) return;
-    if (codes.length < 9 && typeof jsQR === 'function') {
-      try {
-        const sourceWidth = source.videoWidth || source.width;
-        const sourceHeight = source.videoHeight || source.height;
-        if (!sourceWidth || !sourceHeight || sourceWidth * sourceHeight > MAX_PIXELS) return fail('Image is too large or unavailable; choose one under 16 megapixels.');
-        const scale = Math.min(1, (automatic ? 1280 : 1600) / Math.max(sourceWidth, sourceHeight));
-        const width = Math.max(1, Math.round(sourceWidth * scale));
-        const height = Math.max(1, Math.round(sourceHeight * scale));
-        const canvas = scanCanvas || (scanCanvas = document.createElement('canvas'));
-        canvas.width = width;
-        canvas.height = height;
-        const context = canvas.getContext('2d', {willReadFrequently: true});
-        context.drawImage(source, 0, 0, width, height);
-        const pixels = context.getImageData(0, 0, width, height);
-        const found = window.OptiMultiQR ? window.OptiMultiQR.decode(pixels, jsQR) : (() => {
-          const code = jsQR(pixels.data, width, height);
-          return code ? [{rawValue: code.data}] : [];
-        })();
-        codes.push(...found);
-      } catch { /* Preserve any native results when fallback fails. */ }
+    if (!codes.length && typeof jsQR === 'function') {
+      const sourceWidth = source.videoWidth || source.width;
+      const sourceHeight = source.videoHeight || source.height;
+      if (!sourceWidth || !sourceHeight || sourceWidth * sourceHeight > MAX_PIXELS) return fail('Image is too large or unavailable; choose one under 16 megapixels.');
+      const scale = automatic ? Math.min(1, 1280 / Math.max(sourceWidth, sourceHeight)) : 1;
+      const width = Math.max(1, Math.round(sourceWidth * scale));
+      const height = Math.max(1, Math.round(sourceHeight * scale));
+      const canvas = scanCanvas || (scanCanvas = document.createElement('canvas'));
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext('2d', {willReadFrequently: true});
+      context.drawImage(source, 0, 0, width, height);
+      const pixels = context.getImageData(0, 0, width, height);
+      const code = jsQR(pixels.data, width, height);
+      if (code) codes = [{rawValue: code.data}];
     }
     if (source === video && captureGeneration !== generation) return;
+    if (window.OptiTransfer && codes.length && codes[0].rawValue.startsWith('OLR1:')) {
+      window.OptiTransfer.repair(codes[0].rawValue);
+      return;
+    }
     if (!codes.length) { if (!automatic) fail('No QR code found. Adjust the image or try another capture.'); return; }
-    const seen = new Set();
-    let ordinary;
-    for (const code of codes) {
-      if (captureGeneration !== generation || seen.size >= 9) break;
-      const value = code?.rawValue;
-      if (typeof value !== 'string' || seen.has(value)) continue;
-      seen.add(value);
-      stats.recognized++;
-      stats.lastRecognition = Date.now();
-      if (window.OptiTransfer && value.startsWith('OLR1:')) {
-        window.OptiTransfer.repair(value);
-        break;
+    stats.recognized++;
+    stats.lastRecognition = Date.now();
+    if (window.OptiTransfer && (codes[0].rawValue.startsWith('OL2:') || codes[0].rawValue.startsWith('OLF1:'))) {
+      const result = codes[0].rawValue.startsWith('OLF1:')
+        ? await window.OptiTransfer.receiveFragment(codes[0].rawValue)
+        : await window.OptiTransfer.receive(codes[0].rawValue);
+      if (captureGeneration === generation) {
+        if (result?.outcome === 'unique') { stats.unique++; stats.lastUnique = Date.now(); }
+        else if (result?.outcome === 'duplicate') stats.duplicate++;
+        else if (result?.outcome === 'rejected') stats.rejected++;
       }
-      if (window.OptiTransfer && (value.startsWith('OL2:') || value.startsWith('OLF1:'))) {
-        const result = value.startsWith('OLF1:')
-          ? await window.OptiTransfer.receiveFragment(value)
-          : await window.OptiTransfer.receive(value);
-        if (captureGeneration === generation) {
-          if (result?.outcome === 'unique') { stats.unique++; stats.lastUnique = Date.now(); }
-          else if (result?.outcome === 'duplicate') stats.duplicate++;
-          else if (result?.outcome === 'rejected') stats.rejected++;
-        }
-      } else if (ordinary === undefined) {
-        ordinary = value;
-      }
+      return;
     }
-    if (ordinary !== undefined && captureGeneration === generation) {
-      $('decoded').textContent = ordinary.slice(0, 10000);
-      $('result').hidden = false;
-      if (seen.size === 1) say('QR code decoded on this device.');
-    }
+    $('decoded').textContent = codes[0].rawValue.slice(0, 10000);
+    $('result').hidden = false;
+    say(codes.length > 1 ? 'Multiple codes found; showing the first.' : 'QR code decoded on this device.');
   } catch {
     if (!automatic) fail('Could not read this image. Try a clearer image or another capture.');
   } finally {
@@ -210,17 +194,13 @@ videoInput.addEventListener('change', async () => {
       signal: controller.signal,
       decode: async pixels => {
         if (controller.signal.aborted) return;
-        const codes = window.OptiMultiQR ? window.OptiMultiQR.decode(pixels, jsQR) : [{rawValue:jsQR(pixels.data, pixels.width, pixels.height)?.data}];
-        for (const code of codes) {
-          if (controller.signal.aborted) return;
-          const value = code?.rawValue;
-          if (typeof value !== 'string' || !window.OptiTransfer || !(value.startsWith('OL2:') || value.startsWith('OLF1:'))) continue;
-          recognized++;
-          const result = value.startsWith('OLF1:')
-            ? await window.OptiTransfer.receiveFragment(value)
-            : await window.OptiTransfer.receive(value);
-          if (result.outcome === 'unique') unique++;
-        }
+        const code = jsQR(pixels.data, pixels.width, pixels.height);
+        if (!code?.data || !window.OptiTransfer || !(code.data.startsWith('OL2:') || code.data.startsWith('OLF1:'))) return;
+        recognized++;
+        const result = code.data.startsWith('OLF1:')
+          ? await window.OptiTransfer.receiveFragment(code.data)
+          : await window.OptiTransfer.receive(code.data);
+        if (result.outcome === 'unique') unique++;
       },
       onProgress: ({processed, total}) => {
         videoProgress.textContent = `Analyzed ${processed}/${total} video samples · ${recognized} QR reads · ${unique} new codes.`;

@@ -2,8 +2,6 @@
 
 A browser-only prototype for transferring small files between devices using QR codes. Open Send on a computer and Receive on a phone; the sender displays a looping sequence and the receiver collects and verifies it before download. Both modes remain available on either device.
 
-The sender can display 1–9 QR codes at once. The receiver attempts to read multiple codes from one camera view, photo, or video sample. This is experimental: smaller codes may be harder to read, and physical performance is not yet validated.
-
 ## Run locally
 
 ```sh

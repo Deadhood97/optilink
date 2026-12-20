@@ -17,7 +17,7 @@ async function ready(s) { let task, response; s.listeners.message({data:'CHECK_O
 test('install caches only explicit application assets and detects missing entries', async () => {
   const s = setup();
   await install(s);
-  assert.deepEqual([...s.added].sort(), ['index.html','styles.css','app.js','generator.js','file-codec.js','fragment-codec.js','multi-qr.js','transfer.js','offline.js','ui.js','experimental-video/video-reader.js','vendor/jsQR.js','vendor/qrcode-generator.js'].map(x => s.scope + x).sort());
+  assert.deepEqual([...s.added].sort(), ['index.html','styles.css','app.js','generator.js','file-codec.js','fragment-codec.js','transfer.js','offline.js','ui.js','experimental-video/video-reader.js','vendor/jsQR.js','vendor/qrcode-generator.js'].map(x => s.scope + x).sort());
   assert.equal(await ready(s), true);
   s.stored.delete(s.scope + 'vendor/jsQR.js');
   assert.equal(await ready(s), false);

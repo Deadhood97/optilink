@@ -7,7 +7,6 @@
   <title>OptiLink — transfer by sight</title>
   <link rel="stylesheet" href="styles.css">
   <script src="vendor/jsQR.js" defer></script>
-  <script src="multi-qr.js" defer></script>
   <script src="vendor/qrcode-generator.js" defer></script>
   <script src="file-codec.js" defer></script>
   <script src="fragment-codec.js" defer></script>
@@ -41,7 +40,7 @@
       <div class="file-picker"><span class="file-icon" aria-hidden="true">↗</span><div><label for="send-file">Choose a file to send</label><span class="file-hint">Up to 64 KiB · processed on this device</span><input id="send-file" type="file"></div></div>
       <div class="actions"><button id="prepare-file" type="button">Prepare file</button><button id="clear-sender" class="secondary" type="button" hidden>Clear sender</button></div>
       <p id="send-status" role="status">No file selected.</p>
-      <div id="qr-grid" class="qr-grid" hidden><canvas id="file-canvas" width="400" height="400" hidden aria-label="File transfer QR code"></canvas><div id="extra-qr" class="extra-qr"></div></div>
+      <canvas id="file-canvas" width="400" height="400" hidden aria-label="File transfer QR code"></canvas>
       <div id="frame-controls" class="actions" hidden><button id="previous-frame" class="secondary" type="button">Previous</button><button id="toggle-play" type="button">Pause</button><button id="next-frame" class="secondary" type="button">Next</button></div>
       <details class="advanced" id="sender-advanced"><summary>Transfer settings &amp; repair</summary>
       <button id="split-frame" class="secondary" type="button" hidden>Split this frame into smaller codes</button>
@@ -51,8 +50,6 @@
         <div class="actions"><button id="split-prev" class="secondary" type="button">Previous piece</button><button id="split-play" type="button">Pause pieces</button><button id="split-next" class="secondary" type="button">Next piece</button><button id="split-close" class="secondary" type="button">Close repair codes</button></div>
       </section>
       <div id="frame-options" hidden>
-        <label for="qr-count">QR codes at once</label>
-        <select id="qr-count"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option></select>
         <label for="frame-speed">Speed</label>
         <select id="frame-speed"><option value="800">Fast (0.8 seconds per code)</option><option value="1500">Normal (1.5 seconds per code)</option><option value="3000">Slow (3 seconds per code)</option></select>
         <label for="jump-frame">Choose a frame</label>
