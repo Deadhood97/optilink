@@ -39,6 +39,15 @@
     if (!match || Number(match[2]) > Math.ceil(MAX_BYTES / CHUNK)) throw Error('Invalid repair request.');
     return {id:match[1], index:Number(match[2])};
   }
+  function createCompletionAck(id) {
+    if (typeof id !== 'string' || !/^[0-9a-f]{24}$/.test(id)) throw Error('Invalid completion acknowledgment.');
+    return `OLC1:${id}`;
+  }
+  function parseCompletionAck(text) {
+    const match = typeof text === 'string' && /^OLC1:([0-9a-f]{24})$/.exec(text);
+    if (!match) throw Error('Invalid completion acknowledgment.');
+    return match[1];
+  }
   function createReceiver() {
     const files = new Map();
     async function accept(text) {
@@ -69,7 +78,7 @@
     function snapshot(item) { return {id:item.id, name:item.name, size:item.size, total:item.total, received:item.chunks.size, state:item.state, missing:Array.from({length:item.total}, (_, i) => i + 1).filter(i => !item.chunks.has(i - 1))}; }
     return {accept, list: () => Array.from(files.values(), snapshot), clear: id => files.delete(id), download: id => { const item = files.get(id); if (!item || item.state !== 'Verified') throw Error('File is not verified.'); return item.bytes.slice(); }};
   }
-  const api = {createFrames, createReceiver, parse, createRepair, parseRepair, MAX_BYTES, PREFIX};
+  const api = {createFrames, createReceiver, parse, createRepair, parseRepair, createCompletionAck, parseCompletionAck, MAX_BYTES, PREFIX};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.OptiCodec = api;
 })(globalThis);

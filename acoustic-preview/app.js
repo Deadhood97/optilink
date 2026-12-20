@@ -71,6 +71,10 @@ async function decode(source, automatic = false) {
       if (code) codes = [{rawValue: code.data}];
     }
     if (source === video && captureGeneration !== generation) return;
+    if (window.OptiTransfer && codes.length && codes[0].rawValue.startsWith('OLC1:')) {
+      window.OptiTransfer.acknowledge(codes[0].rawValue);
+      return;
+    }
     if (window.OptiTransfer && codes.length && codes[0].rawValue.startsWith('OLR1:')) {
       window.OptiTransfer.repair(codes[0].rawValue);
       return;
