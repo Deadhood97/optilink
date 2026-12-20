@@ -3,7 +3,8 @@
   const receiver = OptiCodec.createReceiver();
   const fragmentCollector = window.OptiFragments.createCollector();
   let frames = [], current = 0, preparing = false, timer, repairId, repairIndex;
-  let splitFrames = [], splitIndex = 0, splitTimer, selectiveQueue, lastSelectiveAt, ackDisplayed = false;
+  let splitFrames = [], splitIndex = 0, splitTimer, selectiveQueue, lastSelectiveAt, ackDisplayed = false, queryRound = 0, outstanding, queryTimer, queryVisible = false, lastQueryAt = 0;
+  const answeredQueries = new Set();
   function stopSplit() { clearInterval(splitTimer); splitTimer = undefined; }
   function closeSplit() { stopSplit(); splitFrames = []; $('split-area').hidden = true; if (frames.length) $('file-canvas').hidden = false; }
   function drawSplit() {
@@ -24,7 +25,7 @@
     window.OptiLog?.record('sound_detected', {signal, listening, prepared: frames.length > 0, ready:readySeen});
     if (!listening || !frames.length || document.getElementById('send-workspace')?.hidden) return;
     if (signal === 'READY') { readySeen = true; $('acoustic-send-status').textContent = 'Receiver detected. Transferring.'; }
-    if (signal === 'SEND_MORE' && readySeen && timer && !splitFrames.length) {
+    if (signal === 'SEND_MORE' && readySeen && timer && !splitFrames.length && !outstanding && !queryVisible) {
       const speed = $('frame-speed');
       if (Number(speed.value) < 1500) { speed.value = '1500'; play(); }
       else if (Number(speed.value) < 3000) { speed.value = '3000'; play(); }
@@ -42,7 +43,7 @@
         $('send-status').textContent = 'Transfer complete. Keep this screen visible until the receiver stops sounding.';
         $('acoustic-send-status').textContent = 'Completion signal received. Confirm verification on the receiver.';
       }
-    } else if (window.OptiTransfer?.acceptSnapshot(bytes)) {
+    } else if (window.OptiTransfer?.acceptPolledSnapshot(bytes)) {
       window.OptiLog?.record('snapshot_accepted', {remaining:selectiveQueue.list().length});
       $('acoustic-send-status').textContent = 'Recovering missing data.';
     } else window.OptiLog?.record('structured_feedback_rejected', {bytes:bytes.length});
@@ -53,7 +54,7 @@
     if ($('acoustic-listen')) { $('acoustic-listen').hidden = false; $('acoustic-listen-stop').hidden = true; $('acoustic-send-status').textContent = 'Sound feedback is off.'; }
   }
   function stopReceiverAudio() {
-    clearTimeout(completionWake); completionWake = undefined; completionNotBefore = 0; speaking = false; announcedId = undefined; snapshotSequence = 0; snapshotDirty = false; lastSnapshot = 0; initialReady = false; audioGeneration++; clearInterval(feedbackTimer); feedbackTimer = undefined; feedback?.reset(); receiverAudio?.stop();
+    clearTimeout(completionWake); completionWake = undefined; answeredQueries.clear(); completionNotBefore = 0; speaking = false; announcedId = undefined; snapshotSequence = 0; snapshotDirty = false; lastSnapshot = 0; initialReady = false; audioGeneration++; clearInterval(feedbackTimer); feedbackTimer = undefined; feedback?.reset(); receiverAudio?.stop();
     if ($('acoustic-speak')) { $('acoustic-speak').hidden = false; $('acoustic-speak-stop').hidden = true; $('acoustic-receive-status').textContent = 'Sound feedback is off.'; }
   }
   $('acoustic-listen')?.addEventListener('click', async () => {
@@ -88,13 +89,6 @@
     } else if (signal === 'READY' && !initialReady) {
       receiverAudio.send('READY'); initialReady = true;
       $('acoustic-receive-status').textContent = 'Sending readiness feedback.';
-    } else if (file.state === 'Receiving' && file.missing.length && initialReady &&
-      ((snapshotDirty && now - lastSnapshot >= 5000) || (lastSnapshot && now - lastSnapshot >= 20000))) {
-      const message = window.OptiSnapshot.encode({id:file.id, total:file.total, sequence:snapshotSequence, missing:file.missing});
-      if (receiverAudio.sendBytes(message)) {
-        window.OptiLog?.record('snapshot_sent', {remaining:file.missing.length, sequence:snapshotSequence}); snapshotSequence = (snapshotSequence + 1) & 65535; snapshotDirty = false; lastSnapshot = now;
-        $('acoustic-receive-status').textContent = 'Sending missing-frame feedback.';
-      }
     } else if (signal === 'READY' || signal === 'SEND_MORE') {
       receiverAudio.send(signal);
     }
@@ -115,19 +109,37 @@
   const missingOnly = new Set();
   window.OptiUpdate = window.OptiUpdate || {};
   window.OptiUpdate.hasUnsavedWork = () => preparing || !!window.OptiUpdate.videoProcessing || frames.length > 0 || receiver.list().length > 0 || fragmentCollector.pending() > 0;
-  function pause() { if (timer) window.OptiLog?.record('playback_paused', {frame:current + 1}); clearInterval(timer); timer = undefined; $('toggle-play').textContent = 'Play'; }
+  function pause() { if (timer) window.OptiLog?.record('playback_paused', {frame:current + 1}); clearInterval(timer); timer = undefined; clearTimeout(queryTimer); queryTimer = undefined; queryVisible = false; outstanding = undefined; $('toggle-play').textContent = 'Play'; }
+  function advance() {
+    const queue = selectiveQueue?.list() || frames.map((_, index) => index + 1);
+    const position = queue.indexOf(current + 1);
+    const next = queue[position < 0 ? 0 : (position + 1) % queue.length] - 1;
+    if (next !== current || queryVisible) { current = next; queryVisible = false; draw(); }
+  }
   function play() {
     if (frames.length < 2) return;
     pause(); $('toggle-play').textContent = 'Pause';
     window.OptiLog?.record('playback_started', {intervalMs:Number($('frame-speed').value), total:frames.length});
     timer = setInterval(() => {
-      if (lastSelectiveAt && Date.now() - lastSelectiveAt > 60000) {
+      if (queryVisible) return;
+      const now = Date.now();
+      if (lastSelectiveAt && now - lastSelectiveAt > 60000) {
         selectiveQueue = window.OptiSnapshot?.createQueue(OptiCodec.parse(frames[0]).id, frames.length); lastSelectiveAt = undefined;
       }
       const queue = selectiveQueue?.list() || frames.map((_, index) => index + 1);
-      const position = queue.indexOf(current + 1);
-      const next = queue[position < 0 ? 0 : (position + 1) % queue.length] - 1;
-      if (next !== current) { current = next; draw(); }
+      const atBoundary = current + 1 === queue[queue.length - 1];
+      if (listening && atBoundary && (!outstanding || now > outstanding.deadline) && now - lastQueryAt >= 12000) {
+        const id = OptiCodec.parse(frames[0]).id, round = queryRound;
+        queryRound = (queryRound + 1) & 65535; lastQueryAt = now;
+        const payloadBytes = 18 + Math.ceil(frames.length / 8);
+        const durationMs = (32 + payloadBytes * 8) * 40;
+        outstanding = {round, deadline:now + 2500 + durationMs + 1500};
+        queryVisible = true; window.OptiLog?.record('poll_displayed', {round}); drawQR($('file-canvas'), OptiCodec.createQuery(id, round, frames.length), 'M');
+        $('send-status').textContent = 'Checking receiver progress…';
+        queryTimer = setTimeout(() => { queryTimer = undefined; if (timer && queryVisible) advance(); }, 2500);
+        return;
+      }
+      advance();
     }, Number($('frame-speed').value));
   }
   function drawQR(canvas, value, correction) {
@@ -174,7 +186,7 @@
     try {
       const nextFrames = await OptiCodec.createFrames(new Uint8Array(await file.arrayBuffer()), file.name);
       if (frames.length && !confirm('Replace the prepared file? Previously received frames will not match the new transfer.')) { $('send-status').textContent = 'Kept the prepared file.'; return; }
-      closeSplit(); pause(); readySeen = false; frames = nextFrames; current = 0; lastSelectiveAt = undefined; selectiveQueue = window.OptiSnapshot?.createQueue(OptiCodec.parse(frames[0]).id, frames.length); window.OptiLog?.record('file_prepared', {bytes:file.size, frames:frames.length});
+      closeSplit(); pause(); readySeen = false; frames = nextFrames; current = 0; queryRound = 0; lastQueryAt = 0; lastSelectiveAt = undefined; selectiveQueue = window.OptiSnapshot?.createQueue(OptiCodec.parse(frames[0]).id, frames.length); window.OptiLog?.record('file_prepared', {bytes:file.size, frames:frames.length});
       $('sender-frame-map').hidden = true; $('frame-picker-toggle').setAttribute('aria-expanded', 'false');
       buildSenderMap(); $('clear-sender').hidden = false;
       if (!document.getElementById('send-workspace')?.hidden) play();
@@ -301,7 +313,26 @@
       row.append(actions); list.append(row);
     }
   }
-  window.OptiTransfer = {stopReceiverAudio, acknowledge: text => {
+  window.OptiTransfer = {stopReceiverAudio, query: text => {
+    try {
+      const query = OptiCodec.parseQuery(text), key = `${query.id}:${query.round}`;
+      if (!speaking || $('camera-area').hidden || query.id !== announcedId || answeredQueries.has(key)) return false;
+      const file = receiver.list().find(item => item.id === query.id);
+      if (!file || file.state !== 'Receiving' || file.total !== query.total || !file.missing.length || receiverAudio.isBusy()) return false;
+      const payload = window.OptiSnapshot.encode({id:file.id, total:file.total, sequence:query.round, missing:file.missing, polled:true});
+      if (!receiverAudio.sendBytes(payload)) return false;
+      window.OptiLog?.record('poll_response_sent', {round:query.round, remaining:file.missing.length}); answeredQueries.add(key); if (answeredQueries.size > 64) answeredQueries.delete(answeredQueries.values().next().value);
+      $('acoustic-receive-status').textContent = 'Sending requested progress feedback.';
+      return true;
+    } catch { return false; }
+  }, acceptPolledSnapshot: bytes => {
+    if (!selectiveQueue || !frames.length || !outstanding || Date.now() > outstanding.deadline) return false;
+    try {
+      const snapshot = window.OptiSnapshot.decode(bytes, OptiCodec.parse(frames[0]).id, frames.length, true);
+      if (snapshot.sequence !== outstanding.round || !selectiveQueue.accept(bytes, true)) return false;
+      outstanding = undefined; lastSelectiveAt = Date.now(); return true;
+    } catch { return false; }
+  }, acknowledge: text => {
     try {
       const id = OptiCodec.parseCompletionAck(text);
       const file = receiver.list().find(item => item.id === id);

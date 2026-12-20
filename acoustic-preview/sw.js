@@ -1,5 +1,5 @@
 /* Change this version whenever any application asset changes. */
-const CACHE = 'optilink-acoustic-preview-v9';
+const CACHE = 'optilink-acoustic-preview-v10';
 const ASSETS = ['index.html', 'styles.css', 'app.js', 'generator.js', 'file-codec.js', 'fragment-codec.js', 'experimental-audio/classifier.js', 'acoustic-adapter.js', 'acoustic-modem.js', 'feedback-controller.js', 'acoustic-snapshot.js', 'transfer-log.js', 'transfer.js', 'offline.js', 'ui.js', 'experimental-video/video-reader.js', 'vendor/jsQR.js', 'vendor/qrcode-generator.js'];
 const urls = ASSETS.map(path => new URL(path, self.registration.scope).href);
 self.addEventListener('install', event => {

@@ -39,6 +39,17 @@
     if (!match || Number(match[2]) > Math.ceil(MAX_BYTES / CHUNK)) throw Error('Invalid repair request.');
     return {id:match[1], index:Number(match[2])};
   }
+  function createQuery(id, round, total) {
+    if (typeof id !== 'string' || !/^[0-9a-f]{24}$/.test(id) || !Number.isInteger(round) || round < 0 || round > 65535 || !Number.isInteger(total) || total < 1 || total > Math.ceil(MAX_BYTES / CHUNK)) throw Error('Invalid feedback query.');
+    return `OLQ1:${id}:${round}:${total}`;
+  }
+  function parseQuery(text) {
+    const match = typeof text === 'string' && /^OLQ1:([0-9a-f]{24}):(0|[1-9][0-9]{0,4}):([1-9][0-9]{0,2})$/.exec(text);
+    if (!match) throw Error('Invalid feedback query.');
+    const round = Number(match[2]), total = Number(match[3]);
+    if (round > 65535 || total > Math.ceil(MAX_BYTES / CHUNK)) throw Error('Invalid feedback query.');
+    return {id:match[1],round,total};
+  }
   function createCompletionAck(id) {
     if (typeof id !== 'string' || !/^[0-9a-f]{24}$/.test(id)) throw Error('Invalid completion acknowledgment.');
     return `OLC1:${id}`;
@@ -78,7 +89,7 @@
     function snapshot(item) { return {id:item.id, name:item.name, size:item.size, total:item.total, received:item.chunks.size, state:item.state, missing:Array.from({length:item.total}, (_, i) => i + 1).filter(i => !item.chunks.has(i - 1))}; }
     return {accept, list: () => Array.from(files.values(), snapshot), clear: id => files.delete(id), download: id => { const item = files.get(id); if (!item || item.state !== 'Verified') throw Error('File is not verified.'); return item.bytes.slice(); }};
   }
-  const api = {createFrames, createReceiver, parse, createRepair, parseRepair, createCompletionAck, parseCompletionAck, MAX_BYTES, PREFIX};
+  const api = {createFrames, createReceiver, parse, createRepair, parseRepair, createQuery, parseQuery, createCompletionAck, parseCompletionAck, MAX_BYTES, PREFIX};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.OptiCodec = api;
 })(globalThis);
