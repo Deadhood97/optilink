@@ -5,6 +5,7 @@
   let frames = [], current = 0, preparing = false, timer, repairId, repairIndex;
   let splitFrames = [], splitIndex = 0, splitTimer, selectiveQueue, lastSelectiveAt, ackDisplayed = false, queryRound = 0, outstanding, queryTimer, queryVisible = false, lastQueryAt = 0;
   const answeredQueries = new Set();
+  let adaptive;
   function stopSplit() { clearInterval(splitTimer); splitTimer = undefined; }
   function closeSplit() { stopSplit(); splitFrames = []; $('split-area').hidden = true; if (frames.length) $('file-canvas').hidden = false; }
   function drawSplit() {
@@ -128,9 +129,11 @@
       }
       const queue = selectiveQueue?.list() || frames.map((_, index) => index + 1);
       const atBoundary = current + 1 === queue[queue.length - 1];
-      if (listening && atBoundary && (!outstanding || now > outstanding.deadline) && now - lastQueryAt >= 12000) {
+      if (atBoundary && outstanding && now > outstanding.deadline) { outstanding = undefined; adaptive?.timeout(); }
+      const shouldPoll = atBoundary && (adaptive ? adaptive.atBoundary(now, listening, !!outstanding) : listening && !outstanding && now - lastQueryAt >= 12000);
+      if (shouldPoll) {
         const id = OptiCodec.parse(frames[0]).id, round = queryRound;
-        queryRound = (queryRound + 1) & 65535; lastQueryAt = now;
+        queryRound = (queryRound + 1) & 65535; lastQueryAt = now; adaptive?.queried(now);
         const payloadBytes = 18 + Math.ceil(frames.length / 8);
         const durationMs = (32 + payloadBytes * 8) * 40;
         outstanding = {round, deadline:now + 2500 + durationMs + 1500};
@@ -186,7 +189,7 @@
     try {
       const nextFrames = await OptiCodec.createFrames(new Uint8Array(await file.arrayBuffer()), file.name);
       if (frames.length && !confirm('Replace the prepared file? Previously received frames will not match the new transfer.')) { $('send-status').textContent = 'Kept the prepared file.'; return; }
-      closeSplit(); pause(); readySeen = false; frames = nextFrames; current = 0; queryRound = 0; lastQueryAt = 0; lastSelectiveAt = undefined; selectiveQueue = window.OptiSnapshot?.createQueue(OptiCodec.parse(frames[0]).id, frames.length); window.OptiLog?.record('file_prepared', {bytes:file.size, frames:frames.length});
+      closeSplit(); pause(); readySeen = false; frames = nextFrames; current = 0; adaptive = window.OptiAdaptive?.create({total:frames.length}); queryRound = 0; lastQueryAt = 0; lastSelectiveAt = undefined; selectiveQueue = window.OptiSnapshot?.createQueue(OptiCodec.parse(frames[0]).id, frames.length); window.OptiLog?.record('file_prepared', {bytes:file.size, frames:frames.length});
       $('sender-frame-map').hidden = true; $('frame-picker-toggle').setAttribute('aria-expanded', 'false');
       buildSenderMap(); $('clear-sender').hidden = false;
       if (!document.getElementById('send-workspace')?.hidden) play();
@@ -199,7 +202,7 @@
     if (preparing || !frames.length) return;
     if (!confirm('Clear the prepared file from this device?')) return;
     closeSplit(); $('split-frame').hidden = true;
-    pause(); frames = []; selectiveQueue = undefined; lastSelectiveAt = undefined; current = 0; $('send-file').value = ''; $('sender-frame-map').replaceChildren(); $('sender-frame-map').hidden = true; $('frame-picker-toggle').setAttribute('aria-expanded', 'false');
+    pause(); frames = []; adaptive = undefined; selectiveQueue = undefined; lastSelectiveAt = undefined; current = 0; $('send-file').value = ''; $('sender-frame-map').replaceChildren(); $('sender-frame-map').hidden = true; $('frame-picker-toggle').setAttribute('aria-expanded', 'false');
     $('clear-sender').hidden = true; $('file-canvas').hidden = true;
     $('frame-controls').hidden = true; $('frame-options').hidden = true;
     $('send-status').textContent = 'No file selected.';
@@ -330,7 +333,12 @@
     try {
       const snapshot = window.OptiSnapshot.decode(bytes, OptiCodec.parse(frames[0]).id, frames.length, true);
       if (snapshot.sequence !== outstanding.round || !selectiveQueue.accept(bytes, true)) return false;
-      outstanding = undefined; lastSelectiveAt = Date.now(); return true;
+      outstanding = undefined; lastSelectiveAt = Date.now();
+      const strategy = adaptive?.snapshot(snapshot.missing);
+      if (strategy?.repeated && timer && Number($('frame-speed').value) < 1500) {
+        $('frame-speed').value = '1500'; play();
+      }
+      return true;
     } catch { return false; }
   }, acknowledge: text => {
     try {

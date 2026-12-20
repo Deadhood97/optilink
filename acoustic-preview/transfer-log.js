@@ -17,5 +17,5 @@
     try { await navigator.clipboard.writeText(entries.map(item => JSON.stringify(item)).join('\n')); document.getElementById('diagnostics-status').textContent = 'Log copied.'; }
     catch { document.getElementById('diagnostics-status').textContent = 'Select and copy the log below.'; }
   });
-  record('page_opened', {build:'acoustic-preview-v10'});
+  record('page_opened', {build:'acoustic-preview-v11'});
 })();
