@@ -11,6 +11,7 @@
   <script src="file-codec.js" defer></script>
   <script src="fragment-codec.js" defer></script>
   <script src="experimental-audio/classifier.js" defer></script>
+  <script src="acoustic-modem.js" defer></script>
   <script src="acoustic-adapter.js" defer></script>
   <script src="feedback-controller.js" defer></script>
   <script src="acoustic-snapshot.js" defer></script>
@@ -46,7 +47,7 @@
       <div class="file-picker"><span class="file-icon" aria-hidden="true">↗</span><div><label for="send-file">Choose a file to send</label><span class="file-hint">Up to 64 KiB · processed on this device</span><input id="send-file" type="file"></div></div>
       <div class="actions"><button id="prepare-file" type="button">Prepare file</button><button id="clear-sender" class="secondary" type="button" hidden>Clear sender</button></div>
       <div class="actions"><button id="acoustic-listen" class="secondary" type="button">Enable sound feedback</button><button id="acoustic-listen-stop" class="secondary" type="button" hidden>Disable sound feedback</button></div><p id="acoustic-send-status" role="status">Sound feedback is off.</p>
-      <p>Selective acoustic repair is not yet connected. <a href="modem-test.html">Run the synthetic sound encoding check</a>.</p>
+      <p>Selective acoustic feedback is experimental and needs device testing. <a href="modem-test.html">Run the synthetic sound encoding check</a>.</p>
       <p id="send-status" role="status">No file selected.</p>
       <canvas id="file-canvas" width="400" height="400" hidden aria-label="File transfer QR code"></canvas>
       <div id="frame-controls" class="actions" hidden><button id="previous-frame" class="secondary" type="button">Previous</button><button id="toggle-play" type="button">Pause</button><button id="next-frame" class="secondary" type="button">Next</button></div>

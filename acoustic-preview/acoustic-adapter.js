@@ -1,9 +1,12 @@
 (function (root) {
   'use strict';
   function create(options = {}) {
-    let context, stream, source, analyser, timer, generation = 0, candidate, count = 0, last = 0, playingUntil = 0;
+    let context, stream, source, analyser, timer, generation = 0, candidate, count = 0, last = 0, playingUntil = 0, processor, silentGain, playingSource;
     function stop() {
       generation++; clearInterval(timer); timer = undefined;
+      if (playingSource) { try { playingSource.stop(); } catch {} playingSource.disconnect(); playingSource = undefined; }
+      if (processor) { processor.onaudioprocess = null; processor.disconnect(); processor = undefined; }
+      silentGain?.disconnect(); silentGain = undefined; playingUntil = 0;
       source?.disconnect(); source = undefined; analyser = undefined;
       stream?.getTracks().forEach(track => track.stop()); stream = undefined;
       candidate = undefined; count = 0;
@@ -22,6 +25,12 @@
         if (request !== generation) { next.getTracks().forEach(track => track.stop()); return false; }
         stream = next; source = ctx.createMediaStreamSource(stream); analyser = ctx.createAnalyser(); analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0; source.connect(analyser);
         const spectrum = new Float32Array(analyser.frequencyBinCount);
+        if (options.onMessage && root.OptiModem && ctx.createScriptProcessor) {
+          const decoder = root.OptiModem.createStream(ctx.sampleRate, options.onMessage);
+          processor = ctx.createScriptProcessor(4096, 1, 1); silentGain = ctx.createGain(); silentGain.gain.value = 0;
+          processor.onaudioprocess = event => { if (request === generation) decoder.push(event.inputBuffer.getChannelData(0)); };
+          source.connect(processor); processor.connect(silentGain); silentGain.connect(ctx.destination);
+        }
         stream.getAudioTracks().forEach(track => track.addEventListener('ended', () => { if (request === generation) { stop(); options.onError?.(); } }, {once:true}));
         timer = setInterval(() => {
           if (Date.now() < playingUntil) { candidate = undefined; count = 0; return; }
@@ -35,7 +44,7 @@
     }
     async function enableSpeaker() { await prepare(); }
     async function send(name) {
-      if (!context || !Object.hasOwn(root.AudioSignals.signals, name)) return false;
+      if (!context || isBusy() || !Object.hasOwn(root.AudioSignals.signals, name)) return false;
       const ctx = context;
       if (ctx.state !== 'running') return false;
       const oscillator = ctx.createOscillator(), gain = ctx.createGain(), now = ctx.currentTime;
@@ -46,7 +55,17 @@
       oscillator.connect(gain); gain.connect(ctx.destination); oscillator.start(now); oscillator.stop(now + 0.71);
       return true;
     }
-    return {listen, enableSpeaker, send, stop};
+    function isBusy() { return Date.now() < playingUntil; }
+    function sendBytes(bytes) {
+      if (!context || context.state !== 'running' || isBusy() || !root.OptiModem) return false;
+      const samples = root.OptiModem.encode(bytes, context.sampleRate);
+      const buffer = context.createBuffer(1, samples.length, context.sampleRate); buffer.copyToChannel(samples, 0);
+      const node = context.createBufferSource(); node.buffer = buffer; node.connect(context.destination);
+      playingSource = node; playingUntil = Date.now() + Math.ceil(samples.length / context.sampleRate * 1000) + 300;
+      node.onended = () => { node.disconnect(); if (playingSource === node) playingSource = undefined; };
+      node.start(); return true;
+    }
+    return {listen, enableSpeaker, send, sendBytes, isBusy, stop};
   }
   const api = {create}; if (typeof module !== 'undefined' && module.exports) module.exports = api; root.OptiAcoustic = api;
 })(globalThis);

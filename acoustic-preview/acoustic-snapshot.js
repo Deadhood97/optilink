@@ -37,6 +37,17 @@
     if (!missing.length) throw Error('Empty feedback snapshot.');
     return {id, total:activeTotal, sequence:(bytes[14] << 8) | bytes[15], missing};
   }
+  function encodeComplete(id, total) {
+    if (typeof id !== 'string' || !/^[0-9a-f]{24}$/.test(id) || !Number.isInteger(total) || total < 1 || total > MAX_FRAMES) throw Error('Invalid completion.');
+    const bytes = new Uint8Array(16); bytes[0] = 0x12;
+    for (let i = 0; i < 12; i++) bytes[i + 1] = parseInt(id.slice(i * 2, i * 2 + 2), 16);
+    bytes[13] = total; const crc = crc16(bytes.subarray(0,14)); bytes[14] = crc >> 8; bytes[15] = crc & 255;
+    return bytes;
+  }
+  function isComplete(bytes, id, total) {
+    if (!(bytes instanceof Uint8Array) || bytes.length !== 16 || typeof id !== 'string') return false;
+    try { const expected = encodeComplete(id,total); return expected.every((value,i) => value === bytes[i]); } catch { return false; }
+  }
   function newer(sequence, previous) { const delta = (sequence - previous + 65536) % 65536; return delta > 0 && delta < 32768; }
   function createQueue(id, total) {
     let lastSequence, queue = Array.from({length:total}, (_, i) => i + 1);
@@ -46,7 +57,7 @@
       lastSequence = snapshot.sequence; queue = snapshot.missing; return true;
     }, list() { return queue.slice(); }};
   }
-  const api = {encode, decode, createQueue};
+  const api = {encode, decode, encodeComplete, isComplete, createQueue};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.OptiSnapshot = api;
 })(globalThis);
