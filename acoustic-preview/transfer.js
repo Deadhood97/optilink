@@ -17,10 +17,17 @@
     drawSplit();
   }
   // Basic tones carry no session ID. Accept them only while a prepared transfer is active.
-  let listening = false, speaking = false, readySeen = false, announcedId, audioGeneration = 0, completionTimer;
+  let listening = false, speaking = false, readySeen = false, announcedId, audioGeneration = 0, feedbackTimer;
+  const feedback = window.OptiFeedback?.create();
   const senderAudio = window.OptiAcoustic?.create({onSignal: signal => {
     if (!listening || !frames.length || document.getElementById('send-workspace')?.hidden) return;
     if (signal === 'READY') { readySeen = true; $('acoustic-send-status').textContent = 'Receiver detected. Transferring.'; }
+    if (signal === 'SEND_MORE' && readySeen && timer && !splitFrames.length) {
+      const speed = $('frame-speed');
+      if (Number(speed.value) < 1500) { speed.value = '1500'; play(); }
+      else if (Number(speed.value) < 3000) { speed.value = '3000'; play(); }
+      $('acoustic-send-status').textContent = 'Receiver needs more data. Continuing transfer.';
+    }
     if (signal === 'COMPLETE' && readySeen) {
       pause(); stopSplit(); draw(); readySeen = false;
       $('acoustic-send-status').textContent = 'Completion signal received. Check the receiver for verification.';
@@ -32,7 +39,7 @@
     if ($('acoustic-listen')) { $('acoustic-listen').hidden = false; $('acoustic-listen-stop').hidden = true; $('acoustic-send-status').textContent = 'Sound feedback is off.'; }
   }
   function stopReceiverAudio() {
-    speaking = false; announcedId = undefined; audioGeneration++; clearTimeout(completionTimer); receiverAudio?.stop();
+    speaking = false; announcedId = undefined; audioGeneration++; clearInterval(feedbackTimer); feedbackTimer = undefined; feedback?.reset(); receiverAudio?.stop();
     if ($('acoustic-speak')) { $('acoustic-speak').hidden = false; $('acoustic-speak-stop').hidden = true; $('acoustic-receive-status').textContent = 'Sound feedback is off.'; }
   }
   $('acoustic-listen')?.addEventListener('click', async () => {
@@ -49,18 +56,25 @@
     try {
       await receiverAudio.enableSpeaker();
       if (generation !== audioGeneration) return;
-      speaking = true; $('acoustic-speak').hidden = true; $('acoustic-speak-stop').hidden = false; $('acoustic-receive-status').textContent = 'Sound feedback enabled.';
+      speaking = true; const existing = receiver.list().find(file => file.state === 'Receiving' || file.state === 'Verified'); if (existing) announcedId = existing.id; feedbackTimer = setInterval(sendFeedback, 2000); sendFeedback(); $('acoustic-speak').hidden = true; $('acoustic-speak-stop').hidden = false; $('acoustic-receive-status').textContent = 'Sound feedback enabled.';
     } catch { $('acoustic-receive-status').textContent = 'Sound playback unavailable. Optical transfer remains available.'; }
   });
   $('acoustic-speak-stop')?.addEventListener('click', stopReceiverAudio);
+  function sendFeedback() {
+    if (!speaking || !announcedId) return;
+    const file = receiver.list().find(item => item.id === announcedId);
+    const signal = feedback?.observe(file, Date.now(), !$('camera-area').hidden);
+    if (signal) {
+      receiverAudio.send(signal);
+      $('acoustic-receive-status').textContent = signal === 'COMPLETE' ? 'Verified. Sending completion feedback.' : signal === 'SEND_MORE' ? 'Requesting more data.' : 'Sending readiness feedback.';
+    }
+  }
   function announce(file) {
     if (!speaking) return;
-    if (!announcedId) { announcedId = file.id; receiverAudio.send('READY'); }
-    if (announcedId === file.id && file.state === 'Verified') {
-      const generation = audioGeneration;
-      clearTimeout(completionTimer);
-      completionTimer = setTimeout(() => { if (speaking && generation === audioGeneration) receiverAudio.send('COMPLETE'); }, 1800);
-    }
+    if (!announcedId) announcedId = file.id;
+    if (announcedId !== file.id) return;
+    feedback?.progress(file, Date.now());
+    sendFeedback();
   }
   const missingOnly = new Set();
   window.OptiUpdate = window.OptiUpdate || {};
@@ -186,7 +200,7 @@
         }); actions.append(button);
       }
       const clear = document.createElement('button'); clear.type = 'button'; clear.className = 'secondary'; clear.textContent = 'Clear';
-      clear.addEventListener('click', () => { if (file.state === 'Receiving' && !confirm('Clear this unfinished file?')) return; receiver.clear(file.id); fragmentCollector.clearFile(file.id); updateFragmentControls(); missingOnly.delete(file.id); if (repairId === file.id) { repairId = undefined; repairIndex = undefined; } render(); });
+      clear.addEventListener('click', () => { if (file.state === 'Receiving' && !confirm('Clear this unfinished file?')) return; receiver.clear(file.id); if (announcedId === file.id) { announcedId = undefined; feedback?.reset(); } fragmentCollector.clearFile(file.id); updateFragmentControls(); missingOnly.delete(file.id); if (repairId === file.id) { repairId = undefined; repairIndex = undefined; } render(); });
       actions.append(clear); row.append(title, detail);
       const missingSet = new Set(file.missing);
       const legend = document.createElement('p'); legend.className = 'frame-legend';
