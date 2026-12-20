@@ -3,3 +3,5 @@
 @media(max-width:350px){.mode-icon{display:none}h1{font-size:3rem}}
 /* Keep the transfer controls near the top on both a laptop and a phone. */
 .intro-block{padding:38px 0 26px}h1{font-size:clamp(2.8rem,5.8vw,4.8rem)}.intro{margin-top:14px}.mode-switch{margin-bottom:28px}@media(max-width:600px){.intro-block{padding:26px 0 20px}h1{font-size:2.8rem}.intro{margin-top:10px}.mode-switch{margin-bottom:22px}}
+
+.live-feedback{margin:18px 0;padding:16px;border:1px solid #dce7df;border-radius:10px;background:#f8faf7}.live-feedback p{font-size:.84rem;margin:8px 0}.live-feedback progress{width:100%;max-width:400px;accent-color:#276848}.filter-grid{display:flex;flex-wrap:wrap;gap:4px;max-height:180px;overflow:auto}.filter-cell{display:grid;place-items:center;min-width:26px;height:26px;padding:2px;border-radius:5px;font-size:.7rem;font-weight:700}.filter-cell.queued{background:#fff0d3;color:#6c3b00;border:1px solid #c5964c}.filter-cell.excluded{background:#e5f2e7;color:#28563a;border:1px solid #b0cbb3}.filter-note{color:#596c60}

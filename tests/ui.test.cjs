@@ -7,7 +7,9 @@ test('transfer modes switch workspaces without discarding either state', () => {
   function element() { return {hidden:false, attributes:{}, listeners:{}, textContent:'', addEventListener(name, fn) { this.listeners[name] = fn; }, setAttribute(name, value) { this.attributes[name] = value; }}; }
   const ids = Object.fromEntries(['mode-send', 'mode-receive', 'send-workspace', 'receive-workspace'].map(id => [id, element()]));
   const label = element();
-  const window = {};
+  const calls = [];
+  ids['receive-workspace'].hidden = true;
+  const window = {OptiSenderActivity:{pause:()=>calls.push('pause')}, OptiReceiverActivity:{stop:()=>calls.push('stop')}};
   const document = {getElementById: id => ids[id], querySelector: () => label};
   vm.runInNewContext(fs.readFileSync('ui.js', 'utf8'), {window, document});
   ids['mode-receive'].listeners.click();
@@ -20,4 +22,5 @@ test('transfer modes switch workspaces without discarding either state', () => {
   assert.equal(ids['receive-workspace'].hidden, true);
   assert.equal(ids['mode-send'].attributes['aria-pressed'], 'true');
   assert.equal(label.textContent, '01 / 02');
+  assert.deepEqual(calls, ['pause', 'stop']);
 });

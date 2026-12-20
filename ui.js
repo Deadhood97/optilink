@@ -6,6 +6,8 @@
   const label = document.querySelector('.workspace-label span:last-child');
   function selectMode(mode) {
     const sending = mode === 'send';
+    if (sending && !receiver.hidden) { window.OptiReceiverActivity?.stop(); window.OptiTransfer?.stopReceiverAudio?.(); }
+    if (!sending && !sender.hidden) window.OptiSenderActivity?.pause();
     sender.hidden = !sending;
     receiver.hidden = sending;
     send.setAttribute('aria-pressed', String(sending));

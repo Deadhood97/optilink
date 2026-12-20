@@ -34,3 +34,10 @@ test('reassembled but corrupted parent still fails full-file verification', asyn
  const [file]=receiver.list(); assert.equal(file.state,'Failed');
  assert.throws(()=>receiver.download(file.id),/not verified/);
 });
+test('split repair supports a frame near the new 128 KiB limit', async () => {
+  const frames=await codec.createFrames(new Uint8Array(131072),'large.bin');
+  const pieces=fragments.split(frames.at(-1));
+  const collector=fragments.createCollector(); let result;
+  for (const piece of pieces) result=collector.accept(piece);
+  assert.equal(result.frame,frames.at(-1));
+});

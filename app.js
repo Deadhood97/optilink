@@ -71,6 +71,14 @@ async function decode(source, automatic = false) {
       if (code) codes = [{rawValue: code.data}];
     }
     if (source === video && captureGeneration !== generation) return;
+    if (window.OptiTransfer && codes.length && codes[0].rawValue.startsWith('OLQ1:')) {
+      window.OptiTransfer.query(codes[0].rawValue);
+      return;
+    }
+    if (window.OptiTransfer && codes.length && codes[0].rawValue.startsWith('OLC1:')) {
+      window.OptiTransfer.acknowledge(codes[0].rawValue);
+      return;
+    }
     if (window.OptiTransfer && codes.length && codes[0].rawValue.startsWith('OLR1:')) {
       window.OptiTransfer.repair(codes[0].rawValue);
       return;
@@ -217,6 +225,7 @@ videoInput.addEventListener('change', async () => {
     cancelVideo.hidden = true;
   }
 });
+window.OptiReceiverActivity = {stop: () => { videoImportController?.abort(); stopCamera(); }};
 window.addEventListener('pagehide', () => { videoImportController?.abort(); stopCamera(); });
 (async () => {
   try {

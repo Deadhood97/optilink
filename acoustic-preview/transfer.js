@@ -19,14 +19,16 @@
     drawSplit();
   }
   function soundView(message) { const el = $('sender-live-sound'); if (el) el.textContent = message; }
-  function filterView(missing) {
+  function filterView(missing, completed = false) {
+    const legend = $('sender-filter-legend');
+    if (legend) legend.textContent = completed ? 'Green: completion signal received. Check the receiver for verification.' : 'Gold: queued to display · Green: excluded by the latest report. A report reflects the receiver’s state when it was sent.';
     const grid = $('sender-filter-grid'), summary = $('sender-filter-summary');
     if (!grid || !summary) return;
     grid.replaceChildren();
     if (!frames.length) { summary.textContent = 'Waiting for a file.'; return; }
     if (!missing) { summary.textContent = `No current receiver report. All ${frames.length} frames are in the playback queue.`; return; }
     const selected = new Set(missing);
-    summary.textContent = `Latest receiver report: ${missing.length} of ${frames.length} frames are queued. The receiver may have scanned more since reporting.`;
+    summary.textContent = completed ? 'Completion signal received. Playback stopped; check the receiver for verification.' : `Latest receiver report: ${missing.length} of ${frames.length} frames are queued. The receiver may have scanned more since reporting.`;
     for (let i = 1; i <= frames.length; i++) {
       const cell = document.createElement('span'); const queued = selected.has(i);
       cell.className = `filter-cell ${queued ? 'queued' : 'excluded'}`; cell.textContent = String(i); cell.setAttribute('role','listitem');
@@ -64,7 +66,7 @@
       soundView('Received a completion message for this transfer.');
       if (!ackDisplayed) {
         pause(); closeSplit(); drawQR($('file-canvas'), OptiCodec.createCompletionAck(id), 'M');
-        $('file-canvas').hidden = false; ackDisplayed = true; readySeen = false; window.OptiLog?.record('completion_ack_displayed');
+        $('file-canvas').hidden = false; ackDisplayed = true; readySeen = false; filterView([], true); window.OptiLog?.record('completion_ack_displayed');
         $('send-status').textContent = 'Transfer complete. Keep this screen visible until the receiver stops sounding.';
         $('acoustic-send-status').textContent = 'Completion signal received. Confirm verification on the receiver.';
       }
@@ -145,6 +147,7 @@
   }
   function play() {
     if (frames.length < 2) return;
+    if (ackDisplayed) filterView(selectiveQueue?.list() || null);
     pause(); $('toggle-play').textContent = 'Pause';
     window.OptiLog?.record('playback_started', {intervalMs:Number($('frame-speed').value), total:frames.length});
     timer = setInterval(() => {

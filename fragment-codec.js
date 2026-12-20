@@ -12,7 +12,7 @@
   function parse(text) {
     if (typeof text !== 'string' || !text.startsWith(PREFIX) || text.length > 500) throw Error('Invalid fragment.');
     let value; try { value = JSON.parse(text.slice(PREFIX.length)); } catch { throw Error('Invalid fragment.'); }
-    if (!value || value.v !== 1 || typeof value.id !== 'string' || !/^[0-9a-f]{24}$/.test(value.id) || !Number.isInteger(value.f) || value.f < 0 || value.f >= Math.ceil(65536 / 480) || !Number.isInteger(value.t) || value.t < 1 || value.t > MAX_PARTS || !Number.isInteger(value.p) || value.p < 0 || value.p >= value.t || typeof value.d !== 'string' || !/^[\x20-\x7e]+$/.test(value.d) || value.d.length > PART || (value.p < value.t - 1 && value.d.length !== PART)) throw Error('Invalid fragment metadata.');
+    if (!value || value.v !== 1 || typeof value.id !== 'string' || !/^[0-9a-f]{24}$/.test(value.id) || !Number.isInteger(value.f) || value.f < 0 || value.f >= Math.ceil(codec().MAX_BYTES / 480) || !Number.isInteger(value.t) || value.t < 1 || value.t > MAX_PARTS || !Number.isInteger(value.p) || value.p < 0 || value.p >= value.t || typeof value.d !== 'string' || !/^[\x20-\x7e]+$/.test(value.d) || value.d.length > PART || (value.p < value.t - 1 && value.d.length !== PART)) throw Error('Invalid fragment metadata.');
     return value;
   }
   function createCollector() {

@@ -114,3 +114,21 @@ test('late decode from a stopped camera cannot block or overwrite a restarted sc
   assert.deepEqual(seen,['OL2:new']);
 });
 
+test('routes completion QR to transfer acknowledgement rather than displaying it as text', async () => {
+  const elements = {};
+  for (const id of ['start','image','video','camera-area','status','result','decoded','support','stop','capture','import','video-file','import-video','cancel-video','video-progress']) elements[id] = {hidden:false,disabled:false,textContent:'',events:{},addEventListener(type,fn){this.events[type]=fn;},click(){}};
+  const text='OLC1:0123456789abcdef01234567'; let observed;
+  const context={document:{getElementById:id=>elements[id],createElement:()=>({getContext:()=>({drawImage(){},getImageData:()=>({data:new Uint8ClampedArray(16)})})})},window:{addEventListener(){},OptiTransfer:{acknowledge:value=>{observed=value;}}},navigator:{},createImageBitmap:async()=>({width:2,height:2,close(){}}),jsQR:()=>({data:text}),Uint8ClampedArray,clearTimeout,setTimeout};
+  vm.runInNewContext(fs.readFileSync('app.js','utf8'),context);
+  elements.image.files=[{type:'image/png',size:100}]; await elements.image.events.change();
+  assert.equal(observed,text); assert.equal(elements.decoded.textContent,'');
+});
+test('routes sender polling QR to the feedback handler', async () => {
+  const elements={};
+  for (const id of ['start','image','video','camera-area','status','result','decoded','support','stop','capture','import','video-file','import-video','cancel-video','video-progress']) elements[id]={hidden:false,disabled:false,textContent:'',events:{},addEventListener(type,fn){this.events[type]=fn;},click(){}};
+  const text='OLQ1:0123456789abcdef01234567:1:20'; let observed;
+  const context={document:{getElementById:id=>elements[id],createElement:()=>({getContext:()=>({drawImage(){},getImageData:()=>({data:new Uint8ClampedArray(16)})})})},window:{addEventListener(){},OptiTransfer:{query:value=>{observed=value;}}},navigator:{},createImageBitmap:async()=>({width:2,height:2,close(){}}),jsQR:()=>({data:text}),Uint8ClampedArray,clearTimeout,setTimeout};
+  vm.runInNewContext(fs.readFileSync('app.js','utf8'),context);
+  elements.image.files=[{type:'image/png',size:100}]; await elements.image.events.change();
+  assert.equal(observed,text);
+});
